@@ -1801,7 +1801,9 @@
       }, 1600);
     }
 
+    let mimeGeneration = 0;
     function startRobotMime(customDuration) {
+      const generation = ++mimeGeneration;
       if (!robotStage) return;
       if (mimeTimer) clearTimeout(mimeTimer);
       if (typingGazeTimer) clearTimeout(typingGazeTimer);
@@ -1814,12 +1816,12 @@
 
         const started = window.Voice.speak(qText, {
           onStart: () => {
-            if (!robotStage) return;
+            if (generation !== mimeGeneration || !robotStage) return;
             robotStage.classList.remove("is-idle", "is-listening", "is-watching", "is-typing", "is-loading-tts");
             robotStage.classList.add("is-miming");
           },
           onEnd: () => {
-            stopRobotMime();
+            if (generation === mimeGeneration) stopRobotMime();
           }
         });
         if (started) return;
@@ -1832,11 +1834,12 @@
       const duration = customDuration || Math.max(3000, Math.min(5500, qText.length * 40));
 
       mimeTimer = setTimeout(() => {
-        stopRobotMime();
+        if (generation === mimeGeneration) stopRobotMime();
       }, duration);
     }
 
     function stopRobotMime() {
+      mimeGeneration += 1;
       if (mimeTimer) clearTimeout(mimeTimer);
       if (window.Voice && typeof window.Voice.stopSpeaking === "function") {
         window.Voice.stopSpeaking();
@@ -2679,7 +2682,7 @@
       const practices = report?.follow_ups?.length ? report.follow_ups : (report?.follow_up ? [report.follow_up] : []);
       for (const follow of practices.filter(f => f.status === "answered" && f.parent_index === index)) {
         const block = document.createElement("section");
-        block.className = "answer-block report-follow-up";
+        block.className = "report-follow-up";
         const header = document.createElement("div");
         header.className = "report-col-header";
         const title = document.createElement("h3");
@@ -2691,25 +2694,12 @@
         answer.className = "preserve-lines";
         answer.textContent = follow.answer;
         block.append(header, question, answer);
-        columns.append(block);
+        answerBlock.append(block);
       }
       if (item?.includes_follow_up) {
         const note = document.createElement("p");
         note.textContent = "This score includes your original answer and follow-up.";
         feedbackBlock.append(note);
-      }
-      if (item?.evidence?.length) {
-        const details = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = "Evidence used for this score";
-        details.append(summary);
-        for (const text of item.evidence) {
-          const quote = document.createElement("blockquote");
-          quote.className = "preserve-lines";
-          quote.textContent = text;
-          details.append(quote);
-        }
-        feedbackBlock.append(details);
       }
       columns.append(feedbackBlock);
       card.append(question, columns);

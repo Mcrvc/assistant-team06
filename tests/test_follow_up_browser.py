@@ -113,7 +113,8 @@ def sign_in(page):
 def start_interview(page, expect, base):
     # Open a protected page to make sure the signed-out redirect works.
     page.goto(base + "/storage.html")
-    page.wait_for_url("**/sign-in.html")
+    page.wait_for_url("**/index.html*")
+    page.goto(base + "/sign-in.html")
     sign_in(page)
     page.wait_for_url("**/storage.html")
     expect(page.get_by_text("No saved interviews")).to_be_visible()
@@ -189,6 +190,18 @@ def test_follow_up_browser_round_trip(browser_page, website, monkeypatch):
     expect(cards.first).to_contain_text("This score includes your original answer and follow-up.")
     expect(cards.first.locator(".feedback-eval-badge")).to_contain_text("/10")
     expect(cards.nth(1).locator(".report-follow-up")).to_have_count(0)
+    expect(page.get_by_text("Evidence used for this score")).to_have_count(0)
+    expect(cards.first.locator(".report-columns > section")).to_have_count(2)
+    left = cards.first.locator(".report-columns > .answer-block").bounding_box()
+    right = cards.first.locator(".feedback-block").bounding_box()
+    assert right["x"] >= left["x"] + left["width"]
+    assert abs(left["y"] - right["y"]) < 2
+    page.set_viewport_size({"width": 390, "height": 844})
+    left = cards.first.locator(".report-columns > .answer-block").bounding_box()
+    right = cards.first.locator(".feedback-block").bounding_box()
+    assert abs(left["x"] - right["x"]) < 2
+    assert right["y"] >= left["y"] + left["height"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_provider_failure_continues_interview(browser_page, website, monkeypatch):

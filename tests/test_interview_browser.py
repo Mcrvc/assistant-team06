@@ -115,7 +115,8 @@ def sign_in(page):
 def start_interview(page, expect, base):
     # Open a protected page to make sure the signed-out redirect works.
     page.goto(base + "/storage.html")
-    page.wait_for_url("**/sign-in.html")
+    page.wait_for_url("**/index.html*")
+    page.goto(base + "/sign-in.html")
     sign_in(page)
     page.wait_for_url("**/storage.html")
     expect(page.get_by_text("No saved interviews")).to_be_visible()
@@ -197,6 +198,40 @@ def test_next_requires_answer_and_stays_on_failed_submission(browser_page, websi
     expect(page.locator("#question-badge")).to_have_text("2 of 3")
 
 
+def test_switching_question_and_replay_ignore_old_speech_end(browser_page, website):
+    page, expect = browser_page
+    page.add_init_script("""
+        window.testSpeech = {utterances: [], active: null, cancels: 0};
+        window.SpeechSynthesisUtterance = function(text) { this.text = text; };
+        Object.defineProperty(window, 'speechSynthesis', {configurable: true, value: {
+            speak(utterance) {
+                testSpeech.utterances.push(utterance);
+                testSpeech.active = utterance;
+                utterance.onstart?.();
+            },
+            cancel() { testSpeech.cancels++; testSpeech.active = null; }
+        }});
+    """)
+    start_interview(page, expect, website)
+    page.wait_for_function("testSpeech.utterances.length === 1")
+    page.locator("#answer").fill(ANSWERS[0])
+    page.locator("#next-question-btn").click()
+    expect(page.locator("#question-badge")).to_have_text("2 of 3")
+    page.wait_for_function("testSpeech.utterances.length === 2")
+    cancels = page.evaluate("testSpeech.cancels")
+    page.evaluate("testSpeech.utterances[0].onend(); testSpeech.utterances[0].onerror();")
+    assert page.evaluate("testSpeech.cancels") == cancels
+    assert page.evaluate("testSpeech.active === testSpeech.utterances[1]")
+    expect(page.locator("#robot-stage")).to_have_class(re.compile(r"\bis-miming\b"))
+    page.locator("#robot-replay-btn").click()
+    page.wait_for_function("testSpeech.utterances.length === 3")
+    cancels = page.evaluate("testSpeech.cancels")
+    page.evaluate("testSpeech.utterances[1].onend()")
+    assert page.evaluate("testSpeech.cancels") == cancels
+    assert page.evaluate("testSpeech.active === testSpeech.utterances[2]")
+    assert page.evaluate("testSpeech.active.text") == page.locator("#question-text").inner_text()
+
+
 def test_exit_waits_for_confirmed_save_and_allows_retry(browser_page, website):
     page, expect = browser_page
     start_interview(page, expect, website)
@@ -244,7 +279,8 @@ def test_sign_out_saves_before_ending_session(browser_page, website):
     assert progress.value.status == 200
     page.wait_for_url("**/sign-in.html")
     page.goto(website + "/storage.html")
-    page.wait_for_url("**/sign-in.html")
+    page.wait_for_url("**/index.html*")
+    page.goto(website + "/sign-in.html")
     sign_in(page)
     page.wait_for_url("**/storage.html")
     page.get_by_role("link", name="Continue", exact=True).click()
