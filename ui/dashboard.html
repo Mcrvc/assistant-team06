@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261129a">
+  <link rel="stylesheet" href="css/styles.css?v=20261129f">
   <script src="js/data.js?v=20261118" defer></script>
   <script src="js/ui.js?v=20261118" defer></script>
   <script src="js/errors.js?v=20261118" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261118" defer></script>
-  <script src="js/app.js?v=20261128a" defer></script>
+  <script src="js/app.js?v=20261129c" defer></script>
   <style id="hero-orb-styles">
     .hero-banner-artwork {
       display: flex;
@@ -52,7 +52,6 @@
       <a class="nav-link is-active" href="dashboard.html" data-nav="dashboard">Dashboard</a>
       <a class="nav-link" href="storage.html" data-nav="storage">Your Interviews</a>
       <a class="nav-link" href="system-feedback.html" data-nav="feedback">System Feedback</a>
-      <a class="nav-link" href="about.html" data-nav="about">About Us</a>
     </div>
     <div class="header-right">
       <a class="profile-link" href="profile.html" aria-label="Profile" title="Profile" data-nav="profile">
@@ -100,10 +99,59 @@
     </div>
   </section>
 
+  <!-- How It Works -->
+  <section class="dashboard-how landing-how" id="how-it-works" aria-labelledby="how-it-works-title">
+    <div class="dashboard-container">
+      <div class="how-header">
+        <h2 id="how-it-works-title">How It Works</h2>
+      </div>
+      <div class="landing-how-grid">
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <path d="M12 18v-6"></path>
+              <polyline points="9 15 12 12 15 15"></polyline>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 1</span>
+          <h3>Upload Your CV &amp; Target Role</h3>
+          <p>Add your resume and target job so questions match your real experience.</p>
+        </article>
+
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+              <path d="M5 10a7 7 0 0 0 14 0"></path>
+              <line x1="12" y1="17" x2="12" y2="22"></line>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 2</span>
+          <h3>Practice a Mock Interview</h3>
+          <p>Answer realistic technical and behavioral questions in a timed session.</p>
+        </article>
+
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="8 12 11 15 16 9"></polyline>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 3</span>
+          <h3>Review Actionable Feedback</h3>
+          <p>See where your answers hit the mark and what to tighten up before the real thing.</p>
+        </article>
+      </div>
+    </div>
+  </section>
 
 </main>
 <footer class="site-footer"><span>Yourin · Interview AI Assistant</span></footer>
 <noscript><p class="noscript">Enable JavaScript to save your demo answers and use the forms.</p></noscript>
 
+<script src="js/auth-guard.js?v=20261129b"></script>
 </body>
 </html>
