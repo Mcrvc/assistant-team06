@@ -98,7 +98,7 @@
 
     let finished = false;
     const finish = () => {
-      if (finished) return;
+      if (finished || token !== speakToken || currentUtterance !== utterance) return;
       finished = true;
       if (currentUtterance === utterance) currentUtterance = null;
       if (typeof callbacks.onEnd === "function") callbacks.onEnd();
@@ -159,7 +159,7 @@
 
         let finished = false;
         const finish = () => {
-          if (finished) return;
+          if (finished || token !== speakToken || currentAudio !== audio) return;
           finished = true;
           if (currentAudio === audio) cleanupAudio();
           if (typeof callbacks.onEnd === "function") callbacks.onEnd();
