@@ -3,7 +3,7 @@
   "use strict";
 
   const page = document.body.dataset.page;
-  const PUBLIC_PAGES = ["sign-in", "sign-up"];
+  const PUBLIC_PAGES = ["about", "sign-in", "sign-up"];
   const USERNAME_CACHE_KEY = "yourin:username";
 
   function readCachedUsername() {
@@ -39,6 +39,11 @@
   }
 
   function showStartupError(message) {
+    // The public About page must stay readable even when backend config is absent.
+    if (page === "about") {
+      console.warn("About page running without backend configuration:", message);
+      return;
+    }
     const authError = (page === "sign-in" || page === "sign-up")
       ? document.querySelector("#auth-error")
       : null;
@@ -127,7 +132,7 @@
     return;
   }
 
-  if (PUBLIC_PAGES.includes(page) && authenticatedUser) {
+  if (PUBLIC_PAGES.includes(page) && authenticatedUser && page !== "about") {
     window.location.replace("dashboard.html");
     return;
   }
@@ -452,6 +457,7 @@
     "dashboard": "dashboard",
     "storage": "storage",
     "system-feedback": "feedback",
+    "about": "about",
     "profile": "profile"
   };
   const activeNav = navMap[page];
@@ -460,8 +466,16 @@
     if (activeLink) activeLink.classList.add("is-active");
   }
 
+  if (page === "about") {
+    const showAuthenticatedNav = Boolean(authenticatedUser);
+    $$("[data-nav-variant]").forEach(element => {
+      element.hidden = element.dataset.navVariant !== (showAuthenticatedNav ? "auth" : "guest");
+    });
+  }
+
   $$("[data-sign-out]").forEach(link => link.addEventListener("click", async event => {
     event.preventDefault();
+    const destination = link.getAttribute("href") || "sign-in.html";
     try {
       await api.signOut();
     } catch (err) {
@@ -469,7 +483,7 @@
     }
     try { sessionStorage.removeItem("yourin:redirectAfterLogin"); } catch (_) { /* Ignore. */ }
     cacheUsername("");
-    window.location.replace("sign-in.html");
+    window.location.replace(destination);
   }));
 
   // Toggle password visibility (show/hide)
@@ -2144,6 +2158,19 @@
     const hasCached = Array.isArray(account.interviews) &&
       account.interviews.some(item => item && item.sample !== true);
 
+    function closeAllMenus() {
+      $$(".row-action-popover").forEach(menu => { menu.hidden = true; });
+      $$(".btn-row-menu").forEach(button => button.setAttribute("aria-expanded", "false"));
+      $$(".storage-row-card.has-open-menu").forEach(row => row.classList.remove("has-open-menu"));
+    }
+    document.addEventListener("click", event => {
+      if (event.target.closest(".row-action-menu")) return;
+      closeAllMenus();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeAllMenus();
+    });
+
     async function syncInterviewsFromServer() {
       try {
         const listResult = await api.request("/api/interviews", {
@@ -2319,13 +2346,42 @@
           save();
         });
 
-        const deleteBtn = document.createElement("button");
-        deleteBtn.className = "btn-session-delete";
-        deleteBtn.type = "button";
-        deleteBtn.title = "Delete this interview";
-        deleteBtn.setAttribute("aria-label", `Delete ${interview.name}`);
-        deleteBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path></svg>`;
-        deleteBtn.addEventListener("click", async () => {
+        const menuWrap = document.createElement("div");
+        menuWrap.className = "row-action-menu";
+
+        const menuToggle = document.createElement("button");
+        menuToggle.type = "button";
+        menuToggle.className = "btn-row-menu";
+        menuToggle.textContent = "⋮";
+        menuToggle.setAttribute("aria-label", `More actions for ${interview.name}`);
+        menuToggle.setAttribute("aria-haspopup", "menu");
+        menuToggle.setAttribute("aria-expanded", "false");
+        menuToggle.addEventListener("click", event => {
+          event.stopPropagation();
+          const shouldOpen = menuPopover.hidden;
+          closeAllMenus();
+          menuPopover.hidden = !shouldOpen;
+          menuToggle.setAttribute("aria-expanded", String(shouldOpen));
+          row.classList.toggle("has-open-menu", shouldOpen);
+        });
+
+        const menuPopover = document.createElement("div");
+        menuPopover.className = "row-action-popover";
+        menuPopover.setAttribute("role", "menu");
+        menuPopover.hidden = true;
+
+        const deleteItem = document.createElement("button");
+        deleteItem.type = "button";
+        deleteItem.className = "row-action-item";
+        deleteItem.setAttribute("role", "menuitem");
+        deleteItem.textContent = "Delete";
+        deleteItem.addEventListener("click", () => {
+          closeAllMenus();
+          deleteInterview();
+        });
+        menuPopover.append(deleteItem);
+
+        async function deleteInterview() {
           if (!window.confirm(`Delete "${interview.name}"? This cannot be undone.`)) return;
           if (interview.server === true && interview.id) {
             const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
@@ -2341,9 +2397,10 @@
           if (account.activeId === interview.id) account.activeId = null;
           save();
           renderInterviews();
-        });
+        }
 
-        colActions.append(actionLink, deleteBtn);
+        menuWrap.append(menuToggle, menuPopover);
+        colActions.append(actionLink, menuWrap);
 
         row.append(colName, colDate, colProgress, colStatus, colActions);
         listContainer.append(row);
