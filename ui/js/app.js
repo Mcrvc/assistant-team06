@@ -3,7 +3,10 @@
   "use strict";
 
   const page = document.body.dataset.page;
-  const PUBLIC_PAGES = ["sign-in", "sign-up"];
+  const PUBLIC_PAGES = ["index", "sign-in", "sign-up"];
+  // These routes show the shared sign-in prompt instead of a bare login page
+  // when a guest opens them directly (js/auth-guard.js renders the modal).
+  const PROMPT_GUARDED_PAGES = ["dashboard", "storage", "system-feedback", "interview"];
   const USERNAME_CACHE_KEY = "yourin:username";
 
   function readCachedUsername() {
@@ -39,6 +42,11 @@
   }
 
   function showStartupError(message) {
+    // The public landing page must stay readable even when backend config is absent.
+    if (page === "index") {
+      console.warn("Landing page running without backend configuration:", message);
+      return;
+    }
     const authError = (page === "sign-in" || page === "sign-up")
       ? document.querySelector("#auth-error")
       : null;
@@ -97,6 +105,16 @@
     await window.YourinAPIReady;
   } catch (err) {
     console.error("Authentication initialization failed:", err);
+    // Fallback route guard: a guest who opens a protected page directly must
+    // not land on a broken authenticated view when config is unavailable.
+    if (PROMPT_GUARDED_PAGES.includes(page) &&
+        window.YourinAuthGuard?.hasPersistedSession?.() === false) {
+      try {
+        sessionStorage.setItem("yourin:redirectAfterLogin", window.location.pathname + window.location.search);
+      } catch (_) { /* Session storage may be unavailable. */ }
+      window.location.replace("index.html?auth=1");
+      return;
+    }
     showStartupError(err?.message || "Authentication is not configured. Please contact the team.");
     return;
   } finally {
@@ -123,11 +141,11 @@
     try {
       sessionStorage.setItem("yourin:redirectAfterLogin", window.location.pathname + window.location.search);
     } catch (_) { /* Session storage may be unavailable. */ }
-    window.location.replace("sign-in.html");
+    window.location.replace(PROMPT_GUARDED_PAGES.includes(page) ? "index.html?auth=1" : "sign-in.html");
     return;
   }
 
-  if (PUBLIC_PAGES.includes(page) && authenticatedUser) {
+  if ((page === "sign-in" || page === "sign-up") && authenticatedUser) {
     window.location.replace("dashboard.html");
     return;
   }
@@ -469,6 +487,7 @@
   let interviewSignOut = null;
   $$("[data-sign-out]").forEach(link => link.addEventListener("click", async event => {
     event.preventDefault();
+    const destination = link.getAttribute("href") || "sign-in.html";
     if (interviewSignOut) { interviewSignOut(); return; }
     try {
       await api.signOut();
@@ -477,7 +496,7 @@
     }
     try { sessionStorage.removeItem("yourin:redirectAfterLogin"); } catch (_) { /* Ignore. */ }
     cacheUsername("");
-    window.location.replace("sign-in.html");
+    window.location.replace(destination);
   }));
 
   // Toggle password visibility (show/hide)
@@ -2463,7 +2482,23 @@
         colDate.className = "col-date-text";
         colDate.textContent = interview.date;
 
-        // Col 3: Status
+        // Col 3: Progress (answered questions / total questions)
+        const rawTotal = Math.max(
+          Number.isInteger(interview.totalQuestions) ? interview.totalQuestions : 0,
+          Array.isArray(interview.questions) ? interview.questions.length : 0,
+          Array.isArray(interview.answers) ? interview.answers.length : 0
+        );
+        const totalQuestions = rawTotal > 0 ? rawTotal : 3;
+        const answeredQuestions = interview.finished
+          ? totalQuestions
+          : (Array.isArray(interview.answers)
+            ? interview.answers.filter(answer => typeof answer === "string" && answer.trim()).length
+            : 0);
+        const colProgress = document.createElement("div");
+        colProgress.className = "col-progress-text";
+        colProgress.textContent = `${Math.min(answeredQuestions, totalQuestions)} / ${totalQuestions} Questions`;
+
+        // Col 4: Status
         const colStatus = document.createElement("div");
         colStatus.className = "col-status-wrap";
 
@@ -2472,7 +2507,7 @@
         status.textContent = interview.finished ? "Finished" : "Unfinished";
         colStatus.append(status);
 
-        // Col 4: Actions (View report / Continue + Delete)
+        // Col 5: Actions (Continue / View report + Delete)
         const colActions = document.createElement("div");
         colActions.className = "col-actions-group";
 
@@ -2488,11 +2523,13 @@
         });
 
         const deleteBtn = document.createElement("button");
-        deleteBtn.className = "btn-session-delete";
         deleteBtn.type = "button";
+        deleteBtn.className = "btn btn-secondary btn-session-action btn-session-delete";
         deleteBtn.textContent = "Delete";
-        deleteBtn.title = "Delete this interview";
-        deleteBtn.addEventListener("click", async () => {
+        deleteBtn.setAttribute("aria-label", `Delete ${interview.name}`);
+        deleteBtn.addEventListener("click", deleteInterview);
+
+        async function deleteInterview() {
           if (interview.server === true && interview.id) {
             const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
               method: "DELETE",
@@ -2507,11 +2544,11 @@
           if (account.activeId === interview.id) account.activeId = null;
           save();
           renderInterviews();
-        });
+        }
 
         colActions.append(actionLink, deleteBtn);
 
-        row.append(colName, colDate, colStatus, colActions);
+        row.append(colName, colDate, colProgress, colStatus, colActions);
         listContainer.append(row);
       });
     }
@@ -2843,9 +2880,97 @@
     }
 
     const feedbackForm = $("#feedback-form");
+    const commentsInput = $("#feedback-comments");
+    const charCountEl = $("#feedback-char-count");
+    const tagChips = $$("[data-feedback-tag]");
     const thankYouOverlay = $("#feedback-thankyou-overlay");
     const thankYouHomeBtn = $("#feedback-thankyou-home");
     const thankYouCloseBtn = $("#feedback-thankyou-close");
+    const yoriCheerBtn = $("#yori-thankyou-cheer");
+    const yoriCheerBubble = $("#yori-cheer-bubble");
+    const cheerMessages = [
+      "Thank you! ✨",
+      "You're awesome!",
+      "High five! 🙌",
+      "Thanks for helping me grow!"
+    ];
+    let cheerIndex = 0;
+    let cheerTimer = null;
+
+    if (yoriCheerBtn) {
+      yoriCheerBtn.addEventListener("click", () => {
+        cheerIndex = (cheerIndex + 1) % cheerMessages.length;
+        if (yoriCheerBubble) yoriCheerBubble.textContent = cheerMessages[cheerIndex];
+        yoriCheerBtn.classList.remove("is-cheering");
+        void yoriCheerBtn.offsetWidth;
+        yoriCheerBtn.classList.add("is-cheering");
+        clearTimeout(cheerTimer);
+        cheerTimer = setTimeout(() => yoriCheerBtn.classList.remove("is-cheering"), 950);
+      });
+    }
+
+    /* Session context panel removed — single-column layout */
+
+    function updateCharCount() {
+      if (!commentsInput || !charCountEl) return;
+      const maxLen = commentsInput.maxLength > 0 ? commentsInput.maxLength : 2000;
+      charCountEl.textContent = `${commentsInput.value.length} / ${maxLen}`;
+    }
+
+    function syncChipsFromTextarea() {
+      if (!commentsInput) return;
+      const lower = commentsInput.value.toLowerCase();
+      tagChips.forEach(chip => {
+        const tag = chip.dataset.feedbackTag || "";
+        const active = tag ? lower.includes(tag.toLowerCase()) : false;
+        chip.classList.toggle("is-active", active);
+        chip.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+
+    function escapeRegExp(text) {
+      return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function toggleFeedbackTag(chip) {
+      if (!commentsInput) return;
+      const tag = chip.dataset.feedbackTag || "";
+      if (!tag) return;
+      const isActive = chip.classList.contains("is-active");
+      let value = commentsInput.value;
+
+      if (isActive) {
+        const pattern = new RegExp(`(?:^|,\\s*|\\n)${escapeRegExp(tag)}(?=,|\\s*$|\\n)`, "gi");
+        value = value
+          .replace(pattern, "")
+          .replace(/^[,\s]+|[,\s]+$/g, "")
+          .replace(/,\s*,+/g, ", ");
+      } else if (!value.toLowerCase().includes(tag.toLowerCase())) {
+        const trimmed = value.trim();
+        const next = trimmed ? `${trimmed}, ${tag}` : tag;
+        const maxLen = commentsInput.maxLength > 0 ? commentsInput.maxLength : 2000;
+        if (next.length <= maxLen) {
+          value = next;
+        } else {
+          window.YourinErrors?.showToast?.("Comment limit reached (2000 characters).", { type: "warning" });
+        }
+      }
+
+      commentsInput.value = value;
+      syncChipsFromTextarea();
+      updateCharCount();
+    }
+
+    tagChips.forEach(chip => {
+      chip.addEventListener("click", () => toggleFeedbackTag(chip));
+    });
+    if (commentsInput) {
+      commentsInput.addEventListener("input", () => {
+        syncChipsFromTextarea();
+        updateCharCount();
+      });
+      updateCharCount();
+    }
 
     function showThankYouOverlay() {
       if (!thankYouOverlay) return;
@@ -2857,6 +2982,12 @@
       if (!thankYouOverlay) return;
       thankYouOverlay.classList.add("is-hidden");
     }
+
+    try {
+      if (new URLSearchParams(window.location.search).get("demo") === "thankyou") {
+        showThankYouOverlay();
+      }
+    } catch (_) { /* Ignore URL parsing issues. */ }
 
     if (thankYouCloseBtn) {
       thankYouCloseBtn.addEventListener("click", hideThankYouOverlay);
@@ -2880,6 +3011,10 @@
         const qualityRating = radioValue("quality_rating");
         if (!gradeRating || !qualityRating) {
           window.YourinErrors?.showToast?.("Please select a rating for both questions.", { type: "error" });
+          const missingInput = !gradeRating
+            ? feedbackForm.querySelector('input[name="grade_rating"]')
+            : feedbackForm.querySelector('input[name="quality_rating"]');
+          missingInput?.focus();
           return;
         }
 
@@ -2889,7 +3024,7 @@
           grade_rating: Number(gradeRating),
           quality_rating: Number(qualityRating),
           difficulty: difficulty || null,
-          comments: $("#feedback-comments")?.value?.trim() || "",
+          comments: commentsInput?.value?.trim() || "",
           would_recommend: recommend === null ? null : recommend === "true"
         };
 
@@ -2910,6 +3045,9 @@
             return;
           }
           feedbackForm.reset();
+          syncChipsFromTextarea();
+          updateCharCount();
+          window.YourinErrors?.showToast?.("Feedback submitted — thank you!", { type: "success" });
           showThankYouOverlay();
         } catch (err) {
           window.YourinErrors?.showToast?.(err?.message || "Could not submit feedback.", { type: "error" });
@@ -2921,6 +3059,26 @@
     }
   }
   if (page === "dashboard") {
+    const resumeLink = $("[data-resume-session]");
+    if (resumeLink) {
+      const current = activeInterview();
+      const lastUnfinished = (current && current.sample !== true && !current.finished)
+        ? current
+        : (Array.isArray(account.interviews)
+          ? account.interviews.find(item => item && item.sample !== true && !item.finished)
+          : null);
+      if (lastUnfinished && lastUnfinished.server === true && lastUnfinished.id) {
+        resumeLink.href = `interview.html?id=${encodeURIComponent(lastUnfinished.id)}`;
+        if (lastUnfinished.name) {
+          resumeLink.title = `Resume: ${lastUnfinished.name}`;
+        }
+        resumeLink.addEventListener("click", () => {
+          account.activeId = lastUnfinished.id;
+          save();
+        });
+      }
+    }
+
     const cards = $$(".reveal-on-scroll");
     if (cards.length > 0) {
       document.body.classList.add("js-scroll-ready");

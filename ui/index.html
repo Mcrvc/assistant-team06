@@ -1,3 +1,154 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.location.replace("sign-in.html");</script><meta http-equiv="refresh" content="0;url=sign-in.html"><title>Yourin · Interview AI Assistant</title><link rel="stylesheet" href="css/styles.css?v=20261118"></head>
-<body><main class="page"><h1>Yourin · Interview AI Assistant</h1><p><a class="btn" href="sign-in.html">Continue to sign in →</a></p></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Yourin helps you practice company-tailored technical and behavioral interviews and get clear, evidence-based AI feedback.">
+  <title>Yourin · Ace your next interview</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css?v=20261129f">
+  <script src="js/data.js?v=20261118" defer></script>
+  <script src="js/ui.js?v=20261118" defer></script>
+  <script src="js/errors.js?v=20261118" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="js/api.js?v=20261118" defer></script>
+  <script src="js/app.js?v=20261129c" defer></script>
+  <style id="hero-orb-styles">
+    .hero-banner-artwork {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hero-orb {
+      display: block;
+      width: 100%;
+      max-width: 400px;
+      height: auto;
+      animation: hero-orb-float 4s ease-in-out infinite;
+    }
+    @keyframes hero-orb-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+    @media (max-width: 900px) {
+      .hero-orb { max-width: 340px; }
+    }
+    @media (max-width: 720px) {
+      .hero-orb { max-width: 280px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hero-orb { animation: none; }
+    }
+  </style>
+</head>
+<body data-page="index">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header guest-header">
+    <nav class="header-inner" aria-label="Main navigation">
+      <a class="brand header-brand" href="index.html">
+        <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
+        <span class="brand-text">Yourin</span>
+      </a>
+      <div class="header-nav">
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard">Dashboard</a>
+        <a class="nav-link" href="storage.html" data-nav="storage">Your Interviews</a>
+        <a class="nav-link" href="system-feedback.html" data-nav="feedback">System Feedback</a>
+      </div>
+      <div class="header-right guest-actions" data-auth-visible="guest">
+        <a class="btn btn-secondary" href="sign-in.html">Sign In</a>
+        <a class="btn btn-primary" href="sign-up.html">Sign Up</a>
+      </div>
+      <div class="header-right" data-auth-visible="auth" hidden>
+        <a class="profile-link" href="profile.html" aria-label="Profile" title="Profile" data-nav="profile">
+          <img class="header-avatar" src="assets/avatar.svg" alt="">
+          <span class="profile-name" data-username></span>
+        </a>
+        <span class="header-divider" aria-hidden="true"></span>
+        <a class="header-logout-link" href="index.html" data-sign-out aria-label="Sign out" title="Sign out">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span class="logout-text">Sign out</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+  <main id="main" class="page landing-page">
+
+  <!-- Full-width hero workspace -->
+  <section class="dashboard-hero-banner" aria-labelledby="landing-hero-title">
+    <div class="dashboard-hero-inner">
+      <div class="hero-banner-content">
+        <h1 class="hero-banner-title" id="landing-hero-title">Ready-Set-Hired</h1>
+        <p class="hero-banner-description">Tame interview nerves before the real thing. Run mock sessions tailored to your CV and target role, then sharpen every answer with direct feedback.</p>
+        <div class="hero-banner-action">
+          <a class="btn btn-hero-primary" href="job-profile.html" data-new-interview data-auth-required>
+            <span>Start Mock Interview</span>
+            <span class="btn-arrow" aria-hidden="true">&rarr;</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="hero-banner-artwork">
+        <img class="hero-orb" src="assets/dashboard-hero-banner.svg" alt="Yourin AI Interview Assistant">
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works -->
+  <section class="dashboard-how landing-how" id="how-it-works" aria-labelledby="how-it-works-title">
+    <div class="dashboard-container">
+      <div class="how-header">
+        <h2 id="how-it-works-title">How It Works</h2>
+      </div>
+      <div class="landing-how-grid">
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <path d="M12 18v-6"></path>
+              <polyline points="9 15 12 12 15 15"></polyline>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 1</span>
+          <h3>Upload Your CV &amp; Target Role</h3>
+          <p>Add your resume and target job so questions match your real experience.</p>
+        </article>
+
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+              <path d="M5 10a7 7 0 0 0 14 0"></path>
+              <line x1="12" y1="17" x2="12" y2="22"></line>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 2</span>
+          <h3>Practice a Mock Interview</h3>
+          <p>Answer realistic technical and behavioral questions in a timed session.</p>
+        </article>
+
+        <article class="landing-step">
+          <span class="landing-step-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="8 12 11 15 16 9"></polyline>
+            </svg>
+          </span>
+          <span class="landing-step-label">Step 3</span>
+          <h3>Review Actionable Feedback</h3>
+          <p>See where your answers hit the mark and what to tighten up before the real thing.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+
+  </main>
+  <footer class="site-footer"><span>Yourin · Interview AI Assistant</span></footer>
+  <script src="js/auth-guard.js?v=20261129b"></script>
+</body>
+</html>

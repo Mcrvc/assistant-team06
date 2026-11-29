@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261118">
+  <link rel="stylesheet" href="css/styles.css?v=20261129f">
   <script src="js/data.js?v=20261118" defer></script>
   <script src="js/ui.js?v=20261118" defer></script>
   <script src="js/errors.js?v=20261118" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261118" defer></script>
   <script src="js/voice.js?v=20261126" defer></script>
-  <script src="js/app.js?v=20261126" defer></script>
+  <script src="js/app.js?v=20261129c" defer></script>
 </head>
 <body data-page="interview">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -24,7 +24,7 @@
     </a>
     <div class="header-nav">
       <a class="nav-link" href="dashboard.html" data-nav="dashboard">Dashboard</a>
-      <a class="nav-link" href="storage.html" data-nav="storage">Your Interview</a>
+      <a class="nav-link" href="storage.html" data-nav="storage">Your Interviews</a>
       <a class="nav-link" href="system-feedback.html" data-nav="feedback">System Feedback</a>
     </div>
     <div class="header-right">
@@ -223,10 +223,11 @@
   <section class="saved-dialog">
     <h1 id="saved-title">Save <span id="saved-name">this interview</span> before leaving?</h1>
     <p class="form-error" id="interview-exit-error" role="alert" hidden></p>
-    <button class="btn" id="exit-modal-confirm-btn" type="button">Save and leave</button>
+    <button class="btn saved-proceed-btn" id="exit-modal-confirm-btn" type="button">Save and leave</button>
     <button class="btn btn-secondary" id="exit-modal-cancel-btn" type="button">Keep answering</button>
   </section>
 </div>
 <noscript><p class="noscript">Enable JavaScript to save your demo answers and use the forms.</p></noscript>
+<script src="js/auth-guard.js?v=20261129b"></script>
 </body>
 </html>
