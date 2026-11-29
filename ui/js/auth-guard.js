@@ -67,6 +67,11 @@
     document.querySelectorAll("[data-auth-visible]").forEach(element => {
       element.hidden = (element.dataset.authVisible === "auth") !== Boolean(isAuthenticated);
     });
+    if (document.body?.dataset?.page === "index") {
+      document.querySelectorAll('.header-nav a[data-nav="dashboard"]').forEach(link => {
+        link.setAttribute("href", isAuthenticated ? "dashboard.html" : "index.html");
+      });
+    }
   }
 
   let modal = null;
