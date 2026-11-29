@@ -3049,26 +3049,6 @@
     }
   }
   if (page === "dashboard") {
-    const resumeLink = $("[data-resume-session]");
-    if (resumeLink) {
-      const current = activeInterview();
-      const lastUnfinished = (current && current.sample !== true && !current.finished)
-        ? current
-        : (Array.isArray(account.interviews)
-          ? account.interviews.find(item => item && item.sample !== true && !item.finished)
-          : null);
-      if (lastUnfinished && lastUnfinished.server === true && lastUnfinished.id) {
-        resumeLink.href = `interview.html?id=${encodeURIComponent(lastUnfinished.id)}`;
-        if (lastUnfinished.name) {
-          resumeLink.title = `Resume: ${lastUnfinished.name}`;
-        }
-        resumeLink.addEventListener("click", () => {
-          account.activeId = lastUnfinished.id;
-          save();
-        });
-      }
-    }
-
     const cards = $$(".reveal-on-scroll");
     if (cards.length > 0) {
       document.body.classList.add("js-scroll-ready");

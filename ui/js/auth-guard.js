@@ -18,8 +18,7 @@
     'a[href="interview.html"]',
     "[data-auth-required]",
     "[data-new-interview]",
-    "[data-start-interview]",
-    "[data-resume-session]"
+    "[data-start-interview]"
   ].join(",");
 
   function storageGet(key) {
