@@ -1614,7 +1614,7 @@
       } else if (visibleFollowUp()?.status === "ready") {
         element.textContent = "Answer this follow-up to continue.";
       } else if (status === "graded" && grade && typeof grade.score === "number") {
-        element.textContent = `Graded: ${grade.score}/10`;
+        element.textContent = "Graded";
       } else if (status === "pending") {
         element.textContent = "Grading...";
       } else if (status === "rejected") {
@@ -2665,10 +2665,6 @@
       else if (label === "Unanswered") badge.classList.add("is-pending");
       else if (label) badge.classList.add("is-improve");
       else badge.classList.add("is-pending");
-      if (item && item.score !== null && item.score !== undefined && Number.isFinite(Number(item.score))) {
-        badge.title = `Score: ${item.score}/10`;
-        badge.textContent += ` · ${item.score}/10`;
-      }
       feedbackHeader.append(feedbackTitle, badge);
       const feedbackCopy = document.createElement("p");
       feedbackCopy.textContent = item && typeof item.feedback === "string"
@@ -2698,7 +2694,7 @@
       }
       if (item?.includes_follow_up) {
         const note = document.createElement("p");
-        note.textContent = "This score includes your original answer and follow-up.";
+        note.textContent = "This feedback includes your original answer and follow-up.";
         feedbackBlock.append(note);
       }
       columns.append(feedbackBlock);
@@ -2788,12 +2784,8 @@
       const overallItem = $("#report-overall-item");
       const overallValue = $("#report-overall");
       if (report && overallItem && overallValue) {
-        const hasScore = report.overall_score !== null && report.overall_score !== undefined;
-        const score = hasScore ? Number(report.overall_score) : NaN;
         const label = typeof report.label === "string" ? report.label : "";
-        overallValue.textContent = Number.isFinite(score)
-          ? `${score}/10${label ? ` · ${label}` : ""}`
-          : (label || "—");
+        overallValue.textContent = label || "—";
         overallItem.classList.remove("is-hidden");
       } else if (overallItem) {
         overallItem.classList.add("is-hidden");
