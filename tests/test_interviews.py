@@ -152,7 +152,8 @@ def test_finalize_waits_for_pending_but_allows_unanswered_and_rejected(service):
     assert report["items"][0]["score"] is None
     assert report["items"][1]["label"] == "Unanswered"
     assert report["items"][1]["score"] is None
-    assert "rejected" in report["notice"].lower()
+    assert "rejected during evidence" not in report["notice"].lower()
+    assert "exact text matching" not in report["notice"].lower()
     assert "unanswered" in report["notice"].lower()
 
 

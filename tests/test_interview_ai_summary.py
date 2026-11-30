@@ -46,7 +46,8 @@ def test_provider_failure_degrades_to_a_deterministic_summary():
         EvidenceRejected=Exception, summarize_interview=offline), timeout_s=9)
     result = SafeInterviewAI(provider).summarize_interview(ITEMS)
     assert result["used_fallback"] is True and result["model"] == "local-mock"
-    assert "Q1 (8.0/10)" in result["summary"] and "Q2 (4.5/10)" in result["summary"]
+    assert "Strengths: Q1" in result["summary"] and "Improvements: Q2" in result["summary"]
+    assert "/10" not in result["summary"]
 
 
 def test_malformed_provider_summary_is_replaced_by_the_mock():

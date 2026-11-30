@@ -206,3 +206,81 @@ def test_parse_cv_pdf_endpoint_and_create_interview_parsing(monkeypatch, tmp_pat
     view = client.get(f"/api/interviews/{interview_id}").json()
     assert view["job_profile"]["description"] == "Data Engineer"
     assert view["cv"] == body["text"]
+
+
+def _public_dns(monkeypatch):
+    monkeypatch.setattr(
+        "assistant.parsing.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))],
+    )
+
+
+def test_parse_job_profile_reads_link_pasted_with_other_text(monkeypatch):
+    _public_dns(monkeypatch)
+    seen = []
+
+    def fake_fetch(url, timeout_s=None):
+        seen.append(url)
+        return ContextChunk(text="Senior Python Engineer at Acme", source=url, score=1.0)
+
+    monkeypatch.setattr("assistant.parsing.fetch_page", fake_fetch)
+    parsed = parse_job_profile(JobProfile(description="Job link: https://example.com/jobs/1."))
+    assert seen == ["https://example.com/jobs/1"]
+    assert parsed.description == "Senior Python Engineer at Acme"
+
+    long_text = "Backend intern role; please also read the full posting here:"
+    parsed = parse_job_profile(JobProfile(description=f"{long_text}\nhttps://example.com/jobs/1"))
+    assert parsed.description == f"{long_text}\n\nSenior Python Engineer at Acme"
+
+
+def test_parse_job_profile_keeps_typed_text_when_link_is_unreadable(monkeypatch):
+    _public_dns(monkeypatch)
+
+    def fail_fetch(url, timeout_s=None):
+        raise AiResponseError("blocked")
+
+    monkeypatch.setattr("assistant.parsing.fetch_page", fail_fetch)
+    text = "Backend intern building FastAPI services and writing tests. Apply at"
+    parsed = parse_job_profile(JobProfile(description=f"{text} https://example.com/jobs/1"))
+    assert parsed.description == text
+
+    with pytest.raises(InterviewError) as exc:
+        parse_job_profile(JobProfile(description="Link: https://example.com/jobs/1"))
+    assert exc.value.code == "job_profile_unreadable"
+
+
+def test_parse_job_profile_never_fetches_internal_link_inside_long_text(monkeypatch):
+    def must_not_fetch(url, timeout_s=None):
+        raise AssertionError("internal link must not be fetched")
+
+    monkeypatch.setattr("assistant.parsing.fetch_page", must_not_fetch)
+    text = "Backend intern building FastAPI services and writing tests every day."
+    parsed = parse_job_profile(JobProfile(description=f"{text} http://127.0.0.1/admin"))
+    assert parsed.description == text
+
+
+def test_job_posting_jsonld_is_preferred_over_page_chrome():
+    from assistant.parsing import _job_posting_text
+
+    html = (
+        "<html><head><script type=\"application/ld+json\">"
+        "{\"@context\": \"https://schema.org\", \"@graph\": [{\"@type\": \"JobPosting\","
+        " \"title\": \"Data Engineer\", \"hiringOrganization\": {\"name\": \"Acme\"},"
+        " \"description\": \"<p>Build pipelines with <b>Spark</b>.</p>\"}]}"
+        "</script></head><body><nav>Sign in Jobs Home</nav></body></html>"
+    )
+    text = _job_posting_text(html)
+    assert "Data Engineer" in text and "Company: Acme" in text and "Build pipelines with Spark." in text
+    assert "Sign in" not in text
+    assert _job_posting_text("<html><body>No data</body></html>") == ""
+
+
+def test_job_link_redirect_to_internal_address_is_blocked():
+    import urllib.request
+
+    from assistant.parsing import _SafeRedirectHandler
+
+    request = urllib.request.Request("https://example.com/jobs/1")
+    with pytest.raises(InterviewError) as exc:
+        _SafeRedirectHandler().redirect_request(request, None, 302, "Found", {}, "http://127.0.0.1/admin")
+    assert exc.value.code == "invalid_job_url"
