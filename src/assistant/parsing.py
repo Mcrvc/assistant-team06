@@ -3,25 +3,54 @@ from __future__ import annotations
 
 import io
 import ipaddress
+import json
 import re
 import socket
+import urllib.error
+import urllib.request
 from urllib.parse import urlsplit
 
-from assistant.ai import AiError, _readable_text, fetch_page
+from assistant.ai import (
+    AiError,
+    AiResponseError,
+    AiTimeoutError,
+    AiUnavailableError,
+    ContextChunk,
+    _readable_text,
+)
 from assistant.interview_schemas import JobProfile
 from assistant.interviews import InterviewError
 
 MAX_PDF_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_CV_CHARS = 20_000
 MAX_JOB_CHARS = 12_000
+MAX_JOB_PAGE_BYTES = 3 * 1024 * 1024
 JOB_FETCH_TIMEOUT_S = 8.0
+# Text typed next to a link that is long enough to stand on its own when the
+# link itself cannot be read (e.g. "Link: https://..." is not enough).
+MIN_TEXT_BESIDE_LINK = 40
 
 _HTML_TAG_RE = re.compile(
     r"<(?:!doctype|html|head|body|div|p|br|span|ul|ol|li|h[1-6]|section|article|table|tr|td|th|script|style|a)\b[^>]*>",
     re.IGNORECASE,
 )
-_URL_LINE_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
+_URL_TRAILING_PUNCT = ").,;:!?]}'\""
+_JSONLD_RE = re.compile(
+    r"<script[^>]*type\s*=\s*[\"']application/ld\+json[\"'][^>]*>(.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
 _BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".localdomain")
+# Many job boards refuse obvious bot user agents (403/999), so present a
+# normal browser request.
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
+}
 
 
 def _normalize_whitespace(text: str) -> str:
@@ -164,23 +193,142 @@ def clean_job_text(raw: str, *, max_chars: int = MAX_JOB_CHARS) -> str:
     return text[:max_chars]
 
 
+def _jsonld_nodes(data):
+    """Yield every dict inside a JSON-LD document (lists and @graph included)."""
+    if isinstance(data, list):
+        for entry in data:
+            yield from _jsonld_nodes(entry)
+    elif isinstance(data, dict):
+        yield data
+        if "@graph" in data:
+            yield from _jsonld_nodes(data["@graph"])
+
+
+def _jsonld_text(value) -> str:
+    if isinstance(value, str):
+        return _readable_text(value, MAX_JOB_CHARS) if _HTML_TAG_RE.search(value) else value
+    if isinstance(value, list):
+        return "\n".join(t for t in (_jsonld_text(v) for v in value) if t)
+    if isinstance(value, dict):
+        return _jsonld_text(value.get("name") or value.get("description") or "")
+    return ""
+
+
+def _job_posting_text(html: str) -> str:
+    """Readable text of a schema.org JobPosting embedded as JSON-LD, if any.
+
+    Most job boards (LinkedIn guest pages, TopCV, ITviec, Indeed, ...) embed
+    the full posting this way even when the visible page is rendered by JS.
+    """
+    for block in _JSONLD_RE.findall(html):
+        try:
+            data = json.loads(block.strip())
+        except ValueError:
+            continue
+        for node in _jsonld_nodes(data):
+            kind = node.get("@type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            if "JobPosting" not in kinds:
+                continue
+            parts = []
+            for key, label in (("title", ""), ("hiringOrganization", "Company: "),
+                               ("employmentType", "Employment type: "),
+                               ("description", ""), ("responsibilities", "Responsibilities: "),
+                               ("qualifications", "Qualifications: "), ("skills", "Skills: "),
+                               ("experienceRequirements", "Experience: ")):
+                text = _jsonld_text(node.get(key)).strip()
+                if text:
+                    parts.append(f"{label}{text}")
+            joined = _normalize_whitespace("\n\n".join(parts))
+            if joined:
+                return joined
+    return ""
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-check every redirect target so a public link cannot bounce inward."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirectHandler)
+
+
+def fetch_page(url: str, *, timeout_s: float = JOB_FETCH_TIMEOUT_S) -> ContextChunk:
+    """Fetch one job posting page once (no retry) and return its readable text."""
+    request = urllib.request.Request(url, headers=_BROWSER_HEADERS, method="GET")
+    try:
+        with _OPENER.open(request, timeout=timeout_s) as response:
+            content_type = response.headers.get("Content-Type", "")
+            if not any(k in content_type for k in ("text", "html", "xml", "json")):
+                raise AiResponseError(f"job link returned {content_type or 'unknown'} - not a text page")
+            charset = response.headers.get_content_charset() or "utf-8"
+            html = response.read(MAX_JOB_PAGE_BYTES).decode(charset, "replace")
+    except urllib.error.HTTPError as exc:
+        raise AiUnavailableError(f"job link failed: HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise AiUnavailableError(f"job link failed: {exc.reason}") from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise AiTimeoutError("job link timed out") from exc
+    except LookupError as exc:  # unknown charset
+        raise AiResponseError("job link used an unknown text encoding") from exc
+
+    text = _job_posting_text(html) or _readable_text(html, MAX_JOB_CHARS)
+    if len(text) < 40:
+        raise AiResponseError("job link produced no readable text")
+    return ContextChunk(text=text, source=url, score=1.0)
+
+
+def _split_link(raw: str) -> tuple[str, str] | None:
+    """Find the first http(s) link in plain text: ``(url, remaining_text)``."""
+    match = _URL_RE.search(raw)
+    if not match:
+        return None
+    url = match.group(0).rstrip(_URL_TRAILING_PUNCT)
+    rest = raw[:match.start()] + " " + raw[match.start() + len(url):]
+    return url, _normalize_whitespace(rest)
+
+
 def parse_job_profile(job_profile: JobProfile, *, timeout_s: float = JOB_FETCH_TIMEOUT_S) -> JobProfile:
-    """Resolve a JobProfile's ``description`` (URL, HTML, or plain text) into clean text."""
+    """Resolve a JobProfile's ``description`` (URL, HTML, or plain text) into clean text.
+
+    A link may be pasted alone or together with other text. The page is read
+    and combined with that text; when the page cannot be read, the typed text
+    is used instead if it is long enough on its own.
+    """
     raw_desc = (job_profile.description or "").strip()
     if not raw_desc:
         return job_profile
 
-    if _URL_LINE_RE.match(raw_desc):
-        safe_url = validate_public_url(raw_desc)
+    link = None if _HTML_TAG_RE.search(raw_desc) else _split_link(raw_desc)
+    if link:
+        url, rest = link
+        has_own_text = len(rest) >= MIN_TEXT_BESIDE_LINK
         try:
-            chunk = fetch_page(safe_url, timeout_s=timeout_s)
-        except AiError as exc:
-            raise InterviewError(
-                400,
-                "job_profile_unreadable",
-                "Could not read content from that job link. Please copy and paste the job description manually.",
-            ) from exc
-        cleaned = _normalize_whitespace(chunk.text)[:MAX_JOB_CHARS]
+            safe_url = validate_public_url(url)
+        except InterviewError:
+            # A long description that merely mentions an unusable link is
+            # still a valid description: keep the text, never fetch the link.
+            if not has_own_text:
+                raise
+            safe_url = None
+        fetched = ""
+        if safe_url:
+            try:
+                fetched = _normalize_whitespace(fetch_page(safe_url, timeout_s=timeout_s).text)
+            except AiError as exc:
+                if not has_own_text:
+                    raise InterviewError(
+                        400,
+                        "job_profile_unreadable",
+                        "Could not read content from that job link (the site may block automatic "
+                        "reading). Please copy and paste the job description manually.",
+                    ) from exc
+        # A short label next to the link ("Job link:") is noise, not content.
+        own_text = rest if has_own_text else ""
+        cleaned = "\n\n".join(part for part in (own_text, fetched) if part)[:MAX_JOB_CHARS]
     else:
         cleaned = clean_job_text(raw_desc, max_chars=MAX_JOB_CHARS)
 

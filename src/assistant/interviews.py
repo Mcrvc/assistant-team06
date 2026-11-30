@@ -498,8 +498,6 @@ class InterviewService:
             used_fallback = (interview["question_generation"]["used_fallback"]
                              or any(item["used_fallback"] for item in items))
             notices = []
-            if rejected_count:
-                notices.append(f"{rejected_count} answer(s) were rejected during evidence verification and excluded from scoring.")
             if unanswered_count:
                 notices.append(f"{unanswered_count} question(s) were left unanswered.")
             report = {"overall_score": overall, "items": items,
@@ -529,8 +527,8 @@ class InterviewService:
                     # fallback summary must not relabel a real grade as mock.
                     notices.append("The overall comment was written by the offline "
                                    "fallback, not by the AI.")
-            notices.append("Contains mock/fallback output; not a real AI assessment."
-                           if used_fallback else "Evidence quotations passed exact text matching.")
+            if used_fallback:
+                notices.append("Contains mock/fallback output; not a real AI assessment.")
             report.update(used_fallback=used_fallback, notice=" ".join(notices))
             interview.update(
                 name=request.name or interview["name"], status="finalized",

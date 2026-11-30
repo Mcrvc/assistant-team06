@@ -1514,6 +1514,8 @@ SUMMARIZER_SYSTEM = (
     "Rules:\n"
     "- Plain prose only: no markdown, no bullet lists, no headings, no JSON.\n"
     "- Never invent scores or content that is not in the items.\n"
+    "- Never mention numeric scores (such as 7/10 or 6.5) in the paragraph; "
+    "describe strengths and gaps in words only.\n"
     "- Never quote the candidate's raw answers or any personal data.\n"
     "- Reply with the paragraph and nothing else."
 )
@@ -1548,14 +1550,13 @@ def _first_sentence(text: str, limit: int = 160) -> str:
 
 
 def _cite(entry: tuple[str, str, float | None, str], limit: int = 80) -> str:
-    """One item as '<question> (<score>/10) - <feedback first sentence>'."""
-    question, _verdict, score, feedback = entry
+    """One item as '<question> - <feedback first sentence>' (no numeric score)."""
+    question, _verdict, _score, feedback = entry
     label = question or "câu hỏi không rõ tên"
     if len(label) > limit:
         label = label[:limit - 3].rstrip() + "..."
-    score_text = f"({score:.1f}/10)" if score is not None else "(chưa có điểm)"
     snippet = _first_sentence(feedback)
-    return f"{label} {score_text}" + (f" - {snippet}" if snippet else "")
+    return label + (f" - {snippet}" if snippet else "")
 
 
 def _rule_based_summary(items: list[dict[str, Any]]) -> str:

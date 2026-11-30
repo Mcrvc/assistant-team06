@@ -88,7 +88,7 @@ class MockInterviewAI:
         if not scored:
             return {"summary": "No answer was graded, so there is no summary yet.",
                     "model": "local-mock", "used_fallback": True}
-        position = lambda pair: f"Q{pair[0] + 1} ({pair[1]['score']:.1f}/10)"
+        position = lambda pair: f"Q{pair[0] + 1}"
         strong = [position(pair) for pair in sorted(scored, key=lambda p: -p[1]["score"])[:2]]
         weak = [position(pair) for pair in sorted(scored, key=lambda p: p[1]["score"])[:2]]
         summary = (f"Strengths: {', '.join(strong)}. "
