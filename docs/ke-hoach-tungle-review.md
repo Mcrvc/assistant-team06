@@ -16,6 +16,8 @@ Kế hoạch dựa trên `origin/main` tại `be490ac`. Cột **Người làm** 
 | P2 | Chấm điểm dồn về cuối, mỗi câu chỉ kiểm tra follow-up | [4](#4-chấm-điểm-dồn-về-cuối) | Khó | Bảo Anh + Duy |
 | P3 | Làm lại buổi phỏng vấn (retake) | [7](#7-làm-lại-buổi-phỏng-vấn-retake) | Khó | Trương Bảo Anh (backend) + Khang (UI) + Huy (kiểm tra DB) |
 
+**Ai làm gì cụ thể:** xem [mục 11](#11-phân-công-chi-tiết-ai-làm-gì). Mỗi việc có mã (H1, D2, K3, ...), file cần sửa, kết quả bàn giao và việc nào phải chờ việc nào.
+
 Lý do thứ tự: P1 là việc nhỏ, ít đụng nhau, thấy hiệu quả ngay khi demo. Mục 4 thay đổi luồng chấm nên cần đo thời gian trước rồi mới quyết. Retake cần báo cáo mới (mục 6) để so sánh tiến bộ, nên làm sau cùng.
 
 **Trước khi sửa mục "hơi lâu":** đo thời gian thật của từng bước trên Render (tạo buổi, mỗi lần nộp câu, finalize), ghi vào bảng ở cuối file. Mọi thay đổi ở mục 3, 4, 5 so sánh với số liệu này.
@@ -172,3 +174,91 @@ Lý do thứ tự: P1 là việc nhỏ, ít đụng nhau, thấy hiệu quả ng
 3. Ngân sách research bao nhiêu giây là chấp nhận được (đề xuất 15 giây)?
 4. Gửi tóm tắt JD cho AI ở bước tổng kết có ổn với chính sách dữ liệu của nhóm không?
 5. Mỗi buổi được làm lại tối đa mấy lần?
+
+## 11. Phân công chi tiết (ai làm gì)
+
+Quy ước:
+- Mỗi việc có **mã** (chữ cái đầu tên + số). Ghi mã vào tên commit/PR, ví dụ `feat(skip): B2 skip endpoint`.
+- **Việc nhiều người làm chung được chia theo lớp:** backend làm API, AI làm prompt/hàm AI, frontend làm giao diện, database kiểm tra lưu trữ. Không ai sửa phần của người khác khi chưa hỏi.
+- **Backend làm trước, frontend làm sau:** người làm backend ghi **hợp đồng API** (đường dẫn, dữ liệu gửi/nhận, mã lỗi) vào mục 11.3 *trước khi code*. Frontend làm theo hợp đồng đó; trong lúc chờ có thể dùng dữ liệu giả.
+- Làm xong một việc thì đánh dấu `[x]` trong file này ở PR của mình.
+
+### 11.1 Từng người
+
+**Anh Nhân (Mcrvc): trưởng nhóm, deploy**
+- [ ] **N1.** Chốt 5 câu hỏi ở mục 10, ghi câu trả lời ngay dưới mục 10. *Làm đầu tiên, nhiều việc chờ phần này.*
+- [ ] **N2.** Đo thời gian trên Render, điền cột "Trước" ở mục 9 (tạo buổi, nộp 1 câu, follow-up, finalize). *Làm trước khi ai sửa mục 3, 4, 5.*
+- [ ] **N3.** Thêm biến `AI_RESEARCH_BUDGET_S` (từ D1) vào cấu hình Render.
+- [ ] **N4.** Merge theo thứ tự ở mục 11.2. Sau khi merge xong, đo lại và điền cột "Sau" ở mục 9.
+
+**Hiển (n3ykh): giọng Yori (mục 1)**
+- [ ] **H1.** Chọn 3 giọng edge-tts ứng viên (`edge-tts --list-voices`), gửi nhóm 3 đoạn ghi âm cùng một câu hỏi để chọn.
+- [ ] **H2.** Đổi `DEFAULT_TTS_VOICE` trong `src/assistant/tts.py` **và** `ui/js/voice.js` sang giọng đã chọn; thêm giọng vào `ALLOWED_VOICES`; thêm test giọng mới hợp lệ.
+- [ ] **H3** (nếu N1 chốt "cho tự chọn giọng"). API đã nhận `voice=`, chỉ cần `voice.js` truyền đúng giọng người dùng chọn. Hẹn Khang vị trí ô chọn giọng (K5).
+- Nhánh: `voice`.
+
+**Duy (akagikay): phần AI (mục 3, 6, 4)**
+- [ ] **D1.** Ngân sách thời gian research: biến `AI_RESEARCH_BUDGET_S` trong `do_research` (`src/assistant/aiworker.py`); hết giờ thì dừng và sinh câu hỏi từ ghi chú đã có; ghi `research_seconds`, `research_truncated` vào `question_generation`; thêm biến vào `.env.example`; test với tìm kiếm giả chậm. Báo anh Nhân (N3).
+- [ ] **D2.** Prompt chấm từng câu trả thêm `improve` (1–2 việc cụ thể, bắt buộc khi điểm < 6). **Phối hợp Bảo Anh** thêm trường `improve` (tùy chọn) vào lớp `Grade` trong `src/assistant/interview_schemas.py`. Báo Khang khi xong (K3 cần).
+- [ ] **D3.** `summarize_interview` trả về cấu trúc `{"summary", "strengths", "gaps_vs_jd", "next_steps", "model", "used_fallback"}`. Nhận thêm 2 tham số **tùy chọn**: `job_summary` (tiêu đề + kỹ năng của JD, không có CV) và `previous` (nhãn/điểm từng câu của lần làm trước, dùng cho T2). Giữ `summary` để báo cáo cũ vẫn chạy. Cập nhật `docs/ai-cv-policy.md`.
+- [ ] **D4** (chỉ khi N1 chốt "chấm dồn về cuối"). Hàm chấm nhiều câu song song, có giới hạn số yêu cầu đồng thời, trả kết quả từng câu giống `grade_answer`. Bảo Anh gọi ở B3.
+- Nhánh: `AI`.
+
+**Huy (truonghuy0411): mẹo lúc chờ + database (mục 5, 7)**
+- [ ] **U1.** Soạn 15–20 mẹo phỏng vấn (tiếng Anh, mỗi mẹo 1 câu; nhóm: chuẩn bị, STAR, ngôn ngữ cơ thể, câu hỏi ngược cho nhà tuyển dụng). Nộp dạng mảng `TIPS = [...]` trong `ui/js/data.js`. Báo Khang (K2).
+- [ ] **U2.** Sau T1: kiểm tra trên Supabase (môi trường test) rằng RPC `yourin_interview_v1` lưu và trả về đủ `retake_of`, `attempt` qua `create`, `get`, `list`; xoá buổi gốc thì các buổi làm lại còn hay mất. Ghi kết quả vào PR của T1.
+- Nhánh: `database`.
+
+**Bảo Anh (tba0407): backend phỏng vấn (mục 2, 4)**
+- [ ] **B1.** Xem bản nháp hợp đồng API **Skip** ở mục 11.3, sửa nếu cần, báo Khang.
+- [ ] **B2.** Làm `POST /api/interviews/{id}/answers/{index}/skip` (theo kiểu `follow-up/skip` trong `web.py`): `grading_status = "skipped"`, không follow-up, không gọi AI, sang câu kế, dùng `revision` chống bấm 2 lần. `progress()` đếm `skipped`; `finalize` gắn nhãn `Skipped`. Test: bỏ qua 2 lần liên tiếp, bỏ qua câu đã nộp, bỏ qua sau finalize.
+- [ ] **B3** (chỉ khi N1 chốt "chấm dồn về cuối"). `submit_answer` chỉ sinh follow-up, đặt `grading_status = "queued"`; `finalize` chấm tất cả bằng D4. Giữ đường cũ cho buổi đang làm dở. Test cho câu bị từ chối khi chấm dồn.
+- [ ] Hỗ trợ D2: thêm trường `improve` (tùy chọn) vào `Grade`.
+- Nhánh: `backend/interview`.
+
+**Trương Bảo Anh (tbanh2516-dot): backend làm lại buổi (mục 7)**
+- [ ] **T1.** Chốt hợp đồng API **Retake** ở mục 11.3, báo Khang. Làm `POST /api/interviews/{id}/retake`: chép `questions`, `job_profile`, `cv`; thêm `retake_of` (id buổi gốc đầu tiên) và `attempt`; tên `"<tên gốc> (lần N)"`; không gọi AI. `GET /api/interviews` trả kèm 2 trường mới. Test: buổi của người khác → 404, buổi chưa xong → 409, tên không trùng, làm lại một buổi làm lại vẫn trỏ về buổi gốc. Nhờ Huy làm U2.
+- [ ] **T2.** Sau D3: khi finalize buổi có `retake_of`, thêm vào mỗi câu của báo cáo `previous: {label, score}` lấy từ lần làm ngay trước, và truyền `previous` vào `summarize_interview`. Báo Khang (K4 cần).
+- Nhánh: `backend/retake`.
+
+**Khang (ILoveCats123abc): giao diện (mục 2, 5, 6, 7)**
+- [ ] **K1.** Sau B1: nút **Skip** cạnh Next trong `ui/interview.html` + `ui/js/app.js`; hỏi xác nhận; giữ bản nháp đang gõ; chuyển câu theo `current_question` server trả về.
+- [ ] **K2.** Sau U1: màn hình chờ trong `ui/js/ui.js` đổi mẹo từ `TIPS` mỗi 5–6 giây; chỉ hiện khi chờ quá 1 giây; có nút ẩn mẹo.
+- [ ] **K3.** Sau D2 + D3: `ui/report.html` có 3 khối đầu trang **Điểm mạnh / Thiếu sót so với JD / Nên luyện tiếp**; mỗi câu thêm dòng **Cách cải thiện**. Báo cáo cũ (không có trường mới) vẫn hiện như bây giờ.
+- [ ] **K4.** Sau T1 (và T2 cho phần so sánh): trang "Your interviews" có nút **Retake** trên buổi đã xong, gom các lần làm lại vào danh sách thả xuống dưới buổi gốc; trang báo cáo của lần làm lại có cột **Lần trước → Lần này**.
+- [ ] **K5** (nếu có H3). Ô chọn giọng trong trang interview.
+- Nhánh: `frontend`.
+
+### 11.2 Thứ tự và ai chờ ai
+
+| Đợt | Làm song song | Phải chờ |
+|---|---|---|
+| 1 | N1, N2, H1, D1, U1, B1, T1 (phần hợp đồng API) | không |
+| 2 | H2, B2, T1 (phần code), D2, D3, K2 | H2/D1 chờ N1 (giọng, ngân sách); K2 chờ U1 |
+| 3 | K1, U2, T2, B3 + D4 (nếu chấm dồn), H3 + K5 (nếu cho chọn giọng) | K1 chờ B1; U2 chờ T1; T2 chờ D3 |
+| 4 | K3, K4, N3, N4 | K3 chờ D2 + D3; K4 chờ T1 + T2 |
+
+Thứ tự merge đề xuất: H2 → D1 → B2 → K1 → K2 → D2, D3 → K3 → T1 → U2 → T2 → K4 → (B3 + D4). Mỗi PR chạy `pytest` trước khi merge.
+
+### 11.3 Hợp đồng API (backend ghi, frontend dùng)
+
+Bản nháp do người soạn kế hoạch đề xuất. Chủ phần backend sửa lại nếu cần, **trước khi** frontend bắt đầu.
+
+**Bỏ qua một câu chính** (B1/B2 → K1)
+
+| | |
+|---|---|
+| Gọi | `POST /api/interviews/{id}/answers/{index}/skip`, body `{"revision": <revision hiện tại>}`, có `Authorization: Bearer` |
+| Thành công | `200`, trả `InterviewView` như các route khác; `answers[index].grading_status == "skipped"`; `current_question` là câu kế |
+| Lỗi | `400 invalid_question` (index sai), `409 revision_conflict`, `409 follow_up_required`, `409 already_finalized`, `404` (không phải buổi của mình) |
+| Báo cáo | câu đó có `label: "Skipped"`, `score: null` |
+
+**Làm lại một buổi** (T1 → K4)
+
+| | |
+|---|---|
+| Gọi | `POST /api/interviews/{id}/retake`, không cần body, có `Authorization: Bearer` |
+| Thành công | `201`, trả buổi mới (`InterviewView`): `retake_of` = id buổi gốc đầu tiên, `attempt` = 2, 3, ...; `name` = `"<tên gốc> (lần N)"`; câu hỏi giống hệt buổi gốc |
+| Lỗi | `404 not_found` (không có hoặc của người khác), `409 not_finalized` (buổi gốc chưa xong), `409 retake_limit` (nếu N1 chốt giới hạn số lần) |
+| Danh sách | `GET /api/interviews` trả thêm `retake_of` (`null` với buổi gốc) và `attempt` (`1` với buổi gốc) để giao diện gom nhóm |
+| Báo cáo lần làm lại | mỗi câu có thêm `previous: {"label", "score"}` (sau T2) |
