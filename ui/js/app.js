@@ -209,6 +209,7 @@
     version: 2, updatedAt: 0, currentAccount: authenticatedUsername,
     accounts: [newAccount(authenticatedUsername)]
   };
+  let saveTimer = null;
   const candidates = [];
   let tabState = null;
   try { candidates.push(JSON.parse(localStorage.getItem(KEY))); } catch (_) { /* Storage may be disabled. */ }
@@ -265,11 +266,27 @@
   }
 
   function save() {
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = null;
     state.updatedAt = Date.now();
     const serialized = JSON.stringify(state);
-    try { localStorage.setItem(KEY, serialized); } catch (_) { /* Same-tab fallback below. */ }
-    try { window.name = PREFIX + serialized; } catch (_) { /* Static navigation still works. */ }
+    try {
+      localStorage.setItem(KEY, serialized);
+      if (window.name.startsWith(PREFIX)) window.name = "";
+    } catch (_) {
+      try { window.name = PREFIX + serialized; } catch (_) { /* Storage may be disabled. */ }
+    }
   }
+  function scheduleSave() {
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 300);
+  }
+  function flushSave() {
+    if (saveTimer !== null) save();
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushSave(); });
+  window.addEventListener("beforeunload", flushSave);
+  window.addEventListener("pagehide", flushSave);
   function error(selector, message) {
     const element = $(selector);
     if (!element) return;
@@ -420,6 +437,7 @@
         ? view.name.slice(0, 200)
         : (existing?.name || "Interview"),
       date,
+      updatedAt: view?.updated_at || existing?.updatedAt || "",
       finished: view?.status ? view.status === "finalized" : existing?.finished === true,
       answers,
       cv: Array.isArray(existing?.cv) ? [...existing.cv] : ["", "", "", ""],
@@ -1374,6 +1392,15 @@
       try { return sessionStorage.getItem(followDraftKey(follow)) ?? follow?.answer ?? ""; }
       catch (_) { return follow?.answer || ""; }
     }
+    function mainDraftKey(index) {
+      return `yourin:draft:${USER_ID}:${interview.id}:${index}`;
+    }
+    function mainDraft(index) {
+      try { return sessionStorage.getItem(mainDraftKey(index)); } catch (_) { return null; }
+    }
+    function clearMainDraft(index) {
+      try { sessionStorage.removeItem(mainDraftKey(index)); } catch (_) {}
+    }
     function storeComposer() {
       if (!answerInput) return;
       const follow = visibleFollowUp();
@@ -1381,14 +1408,21 @@
         if (follow.status === "ready") {
           try { sessionStorage.setItem(followDraftKey(follow), answerInput.value); } catch (_) {}
         }
-      } else { interview.answers[currentStep] = answerInput.value; }
-      save();
+      } else {
+        interview.answers[currentStep] = answerInput.value;
+        if (answerInput.value === interview.submittedTexts?.[currentStep]) clearMainDraft(currentStep);
+        else {
+          try { sessionStorage.setItem(mainDraftKey(currentStep), answerInput.value); } catch (_) {}
+        }
+      }
+      scheduleSave();
     }
     function spokenQuestion() {
       const follow = visibleFollowUp();
       return follow ? `Regarding your previous answer: ${follow.question}` : (questions[currentStep] || "");
     }
     async function followWrite(action, extra = {}) {
+      flushSave();
       if (followBusy) return false;
       followBusy = true;
       const draftKey = followDraftKey();
@@ -1512,8 +1546,11 @@
         const serverText = typeof answer.text === "string" ? answer.text : "";
         const localText = typeof prevAnswers[i] === "string" ? prevAnswers[i] : "";
         const submittedText = typeof prevSubmitted[i] === "string" ? prevSubmitted[i] : "";
-        const hasUnsentDraft = preserveDrafts && view.status !== "finalized" && localText !== submittedText;
-        texts.push(hasUnsentDraft ? localText : serverText);
+        const draft = mainDraft(i);
+        if (view.status === "finalized" || draft === serverText) clearMainDraft(i);
+        const hasUnsentDraft = preserveDrafts && view.status !== "finalized" &&
+          (draft !== null ? draft !== serverText : localText !== submittedText);
+        texts.push(hasUnsentDraft ? (draft ?? localText) : serverText);
         serverTexts.push(serverText);
         statuses.push(typeof answer.grading_status === "string" ? answer.grading_status : "unanswered");
         grades.push(answer.grade || null);
@@ -1524,7 +1561,7 @@
       target.answerGrades = grades;
       target.answerErrors = errors;
       target.submittedTexts = serverTexts;
-      save();
+      scheduleSave();
     }
 
     async function refreshServerInterview({ allowFollowRecovery = true } = {}) {
@@ -1546,6 +1583,7 @@
     }
 
     function submitCurrentAnswer(index) {
+      flushSave();
       return enqueueServerWrite(async () => {
         if (!isServerInterview()) return true;
         const text = String(interview.answers[index] || "");
@@ -1999,6 +2037,7 @@
       const from = currentStep;
       const follow = visibleFollowUp();
       storeComposer();
+      flushSave();
       if (direction > 0 && !answerInput.value.trim()) {
         showAnswerError("Please answer this question before continuing.");
         return;
@@ -2044,6 +2083,7 @@
     const skipBtn = document.getElementById("skip-question-btn");
     skipBtn?.addEventListener("click", async () => {
       if (changingQuestion || followBusy || exitTarget || !isServerInterview()) return;
+      flushSave();
       const index = currentStep;
       const follow = visibleFollowUp();
       changingQuestion = true;
@@ -2067,6 +2107,7 @@
             });
             if (result.ok && result.data) {
               // Explicitly discarding this composer must not be kept as an unsent draft.
+              clearMainDraft(index);
               interview.answers[index] = "";
               applyServerView(interview, result.data, { preserveDrafts: true });
               return true;
@@ -2134,6 +2175,7 @@
     function triggerSaveAndExit(targetHref) {
       if (changingQuestion || !exitModal || !exitModal.classList.contains("is-hidden")) return;
       storeComposer();
+      flushSave();
       exitTarget = targetHref || "dashboard.html";
       if (exitModalName) exitModalName.textContent = interview.name;
       exitError.hidden = true;
@@ -2447,6 +2489,13 @@
     // page as empty so the loading overlay and error feedback stay visible.
     const hasCached = Array.isArray(account.interviews) &&
       account.interviews.some(item => item && item.sample !== true);
+    let renderedHistorySignature = null;
+    function historySignature(interviews) {
+      return JSON.stringify(interviews.map(item => [item.id, item.updatedAt, item.revision,
+        item.status, item.finished, item.name, item.date, item.attemptNumber,
+        item.rootInterviewId, item.parentInterviewId, item.totalQuestions, item.progress,
+        item.answers.map(text => Boolean(text?.trim()))]));
+    }
 
     async function syncInterviewsFromServer() {
       try {
@@ -2460,16 +2509,24 @@
         });
         if (listResult.ok && Array.isArray(listResult.data)) {
           const previousById = new Map((account.interviews || []).map(item => [item.id, item]));
-          account.interviews = listResult.data.map(view =>
+          const nextInterviews = listResult.data.map(view =>
             serverInterviewFromView(view, previousById.get(view.id) || null)
           );
-          save();
-          renderInterviews();
+          if (historySignature(nextInterviews) !== historySignature(account.interviews)) {
+            account.interviews = nextInterviews;
+            save();
+            renderInterviews();
+          }
         }
       } catch (_) { /* keep local cache if the API is unavailable */ }
     }
 
     function renderInterviews() {
+      const signature = historySignature(account.interviews);
+      if (signature === renderedHistorySignature) return;
+      renderedHistorySignature = signature;
+      const openGroups = new Map([...listContainer.querySelectorAll("details[data-group-id]")]
+        .map(group => [group.dataset.groupId, group.open]));
       listContainer.replaceChildren();
       const total = account.interviews ? account.interviews.length : 0;
 
@@ -2492,12 +2549,13 @@
       for (const [key, attempts] of groups) {
         const container = document.createElement(attempts.length > 1 ? "details" : "div");
         container.className = "interview-attempt-group";
+        container.dataset.groupId = key;
         if (attempts.length > 1) {
           const summary = document.createElement("summary");
           const root = attempts.find(x => x.id === key) || attempts[attempts.length - 1];
           summary.textContent = `${root.name} - ${attempts.length} attempts`;
           container.append(summary);
-          container.open = attempts.some(x => x.id === account.activeId);
+          container.open = openGroups.has(key) ? openGroups.get(key) : attempts.some(x => x.id === account.activeId);
         }
         groupContainers.set(key, container);
         listContainer.append(container);
