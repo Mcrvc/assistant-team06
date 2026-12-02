@@ -1318,6 +1318,7 @@
     let interview = requestedInterviewId
       ? account.interviews.find(item => item.id === requestedInterviewId)
       : activeInterview();
+    let initialServerView = null;
 
     if (requestedInterviewId && !interview) {
       const fetched = await api.request(`/api/interviews/${encodeURIComponent(requestedInterviewId)}`, {
@@ -1326,6 +1327,7 @@
       });
       if (fetched.status === 401) return;
       if (fetched.ok && fetched.data && fetched.data.id) {
+        initialServerView = fetched.data;
         interview = serverInterviewFromView(fetched.data);
         account.interviews.unshift(interview);
         account.activeId = interview.id;
@@ -1446,7 +1448,7 @@
     }
     async function moveToNextMain(from) {
       if (from < totalQuestions - 1) {
-        if (isServerInterview() && !await saveProgressToServer(from + 1)) {
+        if (isServerInterview() && interview.currentQuestion !== from + 1 && !await saveProgressToServer(from + 1)) {
           showAnswerError("Could not save your position. Try Next again.");
           return;
         }
@@ -1611,19 +1613,34 @@
     }
 
     let gradingPoll = null;
-    function startGradingPoll() {
-      if (!isServerInterview() || gradingPoll) return;
-      gradingPoll = window.setInterval(async () => {
-        const hasPending = Array.isArray(interview.answerStatuses) && interview.answerStatuses.some(status => status === "pending");
-        if (!hasPending && !(interview.followUps || []).some(f => f.status === "generating")) {
-          window.clearInterval(gradingPoll);
-          gradingPoll = null;
-          return;
+    let pollInFlight = false;
+    let pollStopped = false;
+    let decisionPollAttempt = 0;
+    function startGradingPoll(resetDecision = false) {
+      if (!isServerInterview() || pollStopped) return;
+      if (resetDecision) {
+        decisionPollAttempt = 0;
+        if (gradingPoll) window.clearTimeout(gradingPoll);
+        gradingPoll = null;
+      }
+      if (gradingPoll || pollInFlight) return;
+      const hasPending = interview.answerStatuses?.some(status => status === "pending");
+      if (!hasPending && !(interview.followUps || []).some(f => f.status === "generating")) return;
+      const delay = awaitingFollowIndex !== null
+        ? [350, 600, 1000, 1500][Math.min(decisionPollAttempt++, 3)] : 1500;
+      gradingPoll = window.setTimeout(async () => {
+        gradingPoll = null;
+        pollInFlight = true;
+        try {
+          await refreshServerInterview({ allowFollowRecovery: !(followBusy || changingQuestion || pendingServerWrites > 0) });
+          if (pollStopped) return;
+          updateAnswerStatusUI();
+          await advanceAfterDecision();
+        } finally {
+          pollInFlight = false;
+          startGradingPoll();
         }
-        await refreshServerInterview({ allowFollowRecovery: !(followBusy || changingQuestion || pendingServerWrites > 0) });
-        updateAnswerStatusUI();
-        await advanceAfterDecision();
-      }, 1500);
+      }, delay);
     }
 
     function updateAnswerStatusUI() {
@@ -1690,7 +1707,7 @@
       try {
         // Keep the loading overlay up until the real questions (or a cached
         // copy) are ready, so the page never shows placeholder questions.
-        const initial = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
+        const initial = initialServerView ? { ok: true, data: initialServerView } : await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
           loading: {
             title: "Loading your interview",
             detail: "Fetching your questions and saved answers.",
@@ -2018,7 +2035,7 @@
       }
       if (awaitingFollowIndex !== null) {
         await advanceAfterDecision();
-        startGradingPoll();
+        startGradingPoll(true);
       }
     }
     prevBtn?.addEventListener("click", () => changeQuestion(-1, prevBtn));
@@ -2229,7 +2246,8 @@
       if (isServerInterview()) saveProgressToServer(currentStep, "in_progress", true).catch(() => {});
     }));
     window.addEventListener("pagehide", () => {
-      if (gradingPoll) window.clearInterval(gradingPoll);
+      pollStopped = true;
+      if (gradingPoll) window.clearTimeout(gradingPoll);
       clearDecisionTimer();
       // Drafts are persisted in the current tab on each input. A browser close
       // cannot reliably complete HTTP writes or stand in for Save and leave.
@@ -2953,10 +2971,17 @@
     }
 
     try {
-      const listState = await loadInterviewsForReport();
-      const interview = reportInterview();
+      const requestedId = new URLSearchParams(window.location.search).get("id");
+      let interview = requestedId ? account.interviews.find(item => item.id === requestedId) : reportInterview();
+      let interviewId = requestedId || interview?.id || account.activeId;
+      let listState = "ok";
+      if (!interviewId) {
+        listState = await loadInterviewsForReport();
+        interview = reportInterview();
+        interviewId = interview?.id;
+      }
 
-      if (!interview) {
+      if (!interviewId) {
         if (listState === "error") {
           showEmptyReport("Unable to load interviews", "We couldn't reach the server. Please refresh the page or try again later.");
         } else if (listState === "unauthorized") {
@@ -2967,12 +2992,12 @@
         return;
       }
 
-      if (interview.server !== true || !interview.id) {
+      if (interview && interview.server !== true) {
         showEmptyReport("No report yet", "Finish an interview first, then come back here to review your feedback.");
         return;
       }
 
-      const viewResult = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
+      const viewResult = await api.request(`/api/interviews/${encodeURIComponent(interviewId)}`, {
         loading: false,
         notify: false
       });
