@@ -211,7 +211,7 @@ def _usable_cv_text(cv: dict[str, Any]) -> str:
 # ==========================================================================
 # 3. Stage A - subagent: what do we still need to know?
 # ==========================================================================
-PLANNER_SYSTEM = (
+RESEARCH_PLANNER_SYSTEM = (
     "You are the research planner for an interview preparation tool.\n"
     "You are given a candidate CV and a Job Profile.\n"
     "Decide what facts are worth researching before writing mock interview "
@@ -232,7 +232,7 @@ def plan_research(job_profile: dict[str, Any], cv: dict[str, Any]) -> list[str]:
         "\n\nCV:\n" + _cv_prompt_text(cv) + "\n\nWhat should be researched?"
     )
     completion = complete(
-        [{"role": "system", "content": PLANNER_SYSTEM},
+        [{"role": "system", "content": RESEARCH_PLANNER_SYSTEM},
          {"role": "user", "content": prompt}],
         max_tokens=512,
         temperature=0.3,

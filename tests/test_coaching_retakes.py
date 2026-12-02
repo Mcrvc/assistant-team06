@@ -277,3 +277,104 @@ def test_coaching_summary_accepts_minor_punctuation_difference_on_criterion():
     payload["jd_alignment"]["met"][0]["requirement"] = "  write unit tests. "
     result = coaching.generate(items, {"title": "Intern"}, lambda *a, **kw: SimpleNamespace(text=json.dumps(payload), model="test-real"))
     assert not result["used_fallback"] and result["jd_alignment"]["met"][0]["requirement"] == "Write unit tests"
+
+
+def test_finalize_reuses_summary_after_storage_conflict(context, monkeypatch):
+    from assistant.interview_store import StoreConflict
+    service, client = context
+    item = create(service)
+    calls = []
+    original_summary = service.ai.summarize_interview
+    original_save = service.repository.save
+    def summarize(*args, **kwargs):
+        calls.append(deepcopy(args))
+        return original_summary(*args, **kwargs)
+    saves = []
+    def save(state, version):
+        if state["status"] == "finalized":
+            saves.append(version)
+            if len(saves) == 1:
+                raise StoreConflict()
+        return original_save(state, version)
+    monkeypatch.setattr(service.ai, "summarize_interview", summarize)
+    monkeypatch.setattr(service.repository, "save", save)
+    final = service.finalize("owner", item["id"], FinalizeInterview(revision=0))
+    assert final["status"] == "finalized"
+    assert len(saves) == 2 and len(calls) == 1
+    assert service.finalize("owner", item["id"], FinalizeInterview(revision=0)) == final
+    assert len(calls) == 1
+
+
+def test_finalize_does_not_reuse_summary_for_changed_assessments(context, monkeypatch):
+    from assistant.interview_schemas import SubmitAnswer
+    service, client = context
+    item = create(service)
+    item, job = service.submit_answer("owner", item["id"], 0, SubmitAnswer(revision=0, text="I ran tests."))
+    service.generate_follow_up("owner", item["id"], item["follow_up"]["request_id"])
+    original = service.ai.summarize_interview
+    calls = []
+    def summarize(*args, **kwargs):
+        calls.append(deepcopy(args[0]))
+        if len(calls) == 1:
+            current = service.repository.get(item["id"], "owner")
+            version = current["version"]
+            current["answers"][0]["grade"]["feedback"] = "Updated feedback from a background result."
+            current["version"] += 1
+            service.repository.save(current, version)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(service.ai, "summarize_interview", summarize)
+    final = service.finalize("owner", item["id"], FinalizeInterview(revision=item["revision"]))
+    assert len(calls) == 2
+    assert calls[0][0]["feedback"] != calls[1][0]["feedback"]
+    assert final["report"]["items"][0]["feedback"] == calls[1][0]["feedback"]
+
+
+def test_finalize_does_not_write_over_a_concurrent_answer_edit(context, monkeypatch):
+    from assistant.interview_schemas import SaveProgress
+    service, client = context
+    item = create(service)
+    original = service.ai.summarize_interview
+    def summarize(*args, **kwargs):
+        service.save_progress("owner", item["id"], SaveProgress(
+            revision=0, current_question=0, answers=["A newer draft."]))
+        return original(*args, **kwargs)
+    monkeypatch.setattr(service.ai, "summarize_interview", summarize)
+    with pytest.raises(InterviewError) as error:
+        service.finalize("owner", item["id"], FinalizeInterview(revision=0))
+    assert error.value.code == "revision_conflict"
+    current = service.get("owner", item["id"])
+    assert current["report"] is None and current["answers"][0]["text"] == "A newer draft."
+
+
+@pytest.mark.parametrize("expire_during_generation", [False, True])
+def test_expired_follow_up_grades_main_once_and_drops_late_question(context, monkeypatch, expire_during_generation):
+    from assistant.interview_schemas import SubmitAnswer
+    service, client = context
+    item = create(service)
+    item, job = service.submit_answer("owner", item["id"], 0, SubmitAnswer(revision=0, text="I ran tests."))
+    request_id = item["follow_up"]["request_id"]
+    def expire():
+        current = service.repository.get(item["id"], "owner")
+        version = current["version"]
+        current["follow_ups"][0]["started_at"] = "2000-01-01T00:00:00+00:00"
+        current["follow_up"] = current["follow_ups"][0]
+        current["version"] += 1
+        service.repository.save(current, version)
+    def generate(*args):
+        assert expire_during_generation, "Expired decision called the selector again"
+        expire()
+        return {"quote": "tests", "question": "This late question must not appear."}
+    monkeypatch.setattr(interview_follow_up, "generate", generate)
+    calls = []
+    original = service.ai.grade_answer
+    def grade(*args):
+        calls.append(args[-1])
+        return original(*args)
+    monkeypatch.setattr(service.ai, "grade_answer", grade)
+    if not expire_during_generation:
+        expire()
+    service.generate_follow_up("owner", item["id"], request_id)
+    service.generate_follow_up("owner", item["id"], request_id)
+    saved = service.get("owner", item["id"])
+    assert saved["follow_up"]["status"] == "unavailable" and not saved["follow_up"]["question"]
+    assert saved["answers"][0]["grading_status"] == "graded" and len(calls) == 1
