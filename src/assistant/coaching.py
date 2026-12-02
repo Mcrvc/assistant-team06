@@ -2,8 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from assistant.interview_schemas import JDAlignment
+
+logger = logging.getLogger(__name__)
+
+
+def _norm(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip().rstrip(".,;:").casefold()
 
 
 def clean(text, limit=2000):
@@ -86,11 +93,14 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
         alignment = JDAlignment.model_validate(result["jd_alignment"]).model_dump()
         for kind, verdict in (("met", "Good"), ("gaps", "Needs Improvement")):
             for entry in alignment[kind]:
+                req_norm = _norm(entry["requirement"])
                 allowed = [r for r in payload["items"] if r["verdict"] == verdict
-                           and entry["requirement"] in (r["criteria"] or [r["question"]])]
+                           and any(_norm(c) == req_norm for c in (r["criteria"] or [r["question"]]))]
                 basis = entry.get("basis", entry.get("gap_detail", ""))
                 if not allowed:
                     raise ValueError("Unsupported criterion attribution")
+                canonical = next(c for c in (allowed[0]["criteria"] or [allowed[0]["question"]]) if _norm(c) == req_norm)
+                entry["requirement"] = canonical
                 if not any(re.search(r"\b" + r["question_id"] + r"\b", basis) for r in allowed):
                     # A literal criterion with the correct stored verdict is
                     # already attributable; add its IDs without inventing facts.
@@ -122,5 +132,6 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
             base["comparison"] = normalized
         # Counts come from stored statuses, never from a model's guess.
         return base
-    except Exception:
+    except Exception as exc:
+        logger.warning("Coaching summary fell back to rules: %s", exc)
         return fallback(items, job_profile)

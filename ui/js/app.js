@@ -1402,6 +1402,7 @@
           }
           applyServerView(interview, result.data, { preserveDrafts: true });
           if (action === "/answer" || action === "/skip") {
+            if (currentFollowId === extra.request_id) currentFollowId = null;
             try { sessionStorage.removeItem(draftKey); } catch (_) {}
           }
           startGradingPoll();
@@ -1430,8 +1431,9 @@
         if (!decisionTimer) {
           decisionTimer = setTimeout(async () => {
             decisionTimer = null;
-            if (awaitingFollowIndex !== from || activeFollowUp(from)?.request_id !== follow.request_id) return;
-            await followWrite("/skip", { request_id: follow.request_id });
+            const latest = activeFollowUp(from);
+            if (awaitingFollowIndex !== from || latest?.request_id !== follow.request_id || latest?.status !== "generating") return;
+            await followWrite("/skip", { request_id: follow.request_id, only_if_generating: true });
             await advanceAfterDecision();
           }, 15000);
         }
@@ -1523,7 +1525,7 @@
       save();
     }
 
-    async function refreshServerInterview() {
+    async function refreshServerInterview({ allowFollowRecovery = true } = {}) {
       if (!isServerInterview()) return null;
       const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
         loading: false,
@@ -1531,7 +1533,7 @@
       });
       if (result.ok && result.data) {
         applyServerView(interview, result.data, { preserveDrafts: true });
-        if (currentFollowId && !visibleFollowUp()) {
+        if (allowFollowRecovery && currentFollowId && !visibleFollowUp()) {
           renderStep(currentStep);
           showAnswerError("This follow-up changed in another tab. Your draft is kept in this tab; review the current main answer before continuing.");
         }
@@ -1618,7 +1620,7 @@
           gradingPoll = null;
           return;
         }
-        await refreshServerInterview();
+        await refreshServerInterview({ allowFollowRecovery: !(followBusy || changingQuestion || pendingServerWrites > 0) });
         updateAnswerStatusUI();
         await advanceAfterDecision();
       }, 1500);

@@ -246,3 +246,34 @@ def test_pending_job_can_retry_after_process_restart(context, monkeypatch):
     saved = client.get(path).json()
     assert saved["answers"][0]["grading_id"] != old_job
     assert saved["answers"][0]["grading_status"] == "graded" and len(calls) == 1
+
+
+def test_timeout_skip_does_not_discard_ready_follow_up(context, monkeypatch):
+    service, client = context
+    monkeypatch.setattr(interview_follow_up, "generate", lambda *args: {"quote": "tests", "question": "How did you verify?"})
+    item = create(service)
+    path = "/api/interviews/" + item["id"]
+    client.post(path + "/answers/0", json={"revision": 0, "text": "I ran tests."})
+    state = client.get(path).json()
+    follow = state["follow_up"]
+    assert follow["status"] == "ready"
+    raced = client.post(path + "/follow-up/skip", json={
+        "revision": state["revision"], "request_id": follow["request_id"], "only_if_generating": True,
+    })
+    assert raced.status_code == 409 and raced.json()["error"]["code"] == "follow_up_changed"
+    # Explicit user skip still works.
+    explicit = client.post(path + "/follow-up/skip", json={
+        "revision": state["revision"], "request_id": follow["request_id"],
+    })
+    assert explicit.status_code == 200 and explicit.json()["follow_up"]["status"] == "skipped"
+
+
+def test_coaching_summary_accepts_minor_punctuation_difference_on_criterion():
+    import json
+    from assistant import coaching
+    items = [{"question": "Q", "criteria": ["Write unit tests"], "verdict": "Good", "score": 8.0, "feedback": "Good tests."}]
+    payload = coaching.fallback(items, {"title": "Intern"})
+    payload.pop("model"); payload.pop("used_fallback")
+    payload["jd_alignment"]["met"][0]["requirement"] = "  write unit tests. "
+    result = coaching.generate(items, {"title": "Intern"}, lambda *a, **kw: SimpleNamespace(text=json.dumps(payload), model="test-real"))
+    assert not result["used_fallback"] and result["jd_alignment"]["met"][0]["requirement"] == "Write unit tests"

@@ -326,7 +326,10 @@ class InterviewService:
 
         def change(item):
             follow = next((f for f in follow_ups(item) if f["request_id"] == request.request_id), None)
-            allowed = ("generating", "ready", "unavailable") if skip else ("ready",)
+            if skip and getattr(request, "only_if_generating", False):
+                allowed = ("generating", "unavailable")
+            else:
+                allowed = ("generating", "ready", "unavailable") if skip else ("ready",)
             if not follow or follow["request_id"] != request.request_id or follow["status"] not in allowed:
                 raise InterviewError(409, "follow_up_changed", "Reload the practice question before saving")
             follow["status"] = status

@@ -125,6 +125,7 @@ class StartFollowUp(VersionedRequest):
 
 class FollowUpAction(VersionedRequest):
     request_id: str = Field(min_length=1, max_length=200)
+    only_if_generating: bool = False
 
 
 class FollowUpAnswer(FollowUpAction):
