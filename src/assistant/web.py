@@ -1,5 +1,6 @@
 """Canonical Yourin web/API entry point, serving ui/ with FastAPI/Uvicorn."""
 from __future__ import annotations
+from assistant.interview_schemas import RetakeRequest, VersionedRequest
 
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -185,6 +186,22 @@ def create_app(*, service: InterviewService | None = None,
     def save_progress(interview_id: UUID, payload: SaveProgress, user: User, service: Service):
         return public_view(service.save_progress(user, str(interview_id), payload))
 
+
+    @app.post("/api/interviews/{interview_id}/retake", response_model=InterviewView, status_code=201, tags=["Interviews"])
+    def retake_interview(interview_id: UUID, payload: RetakeRequest, user: User, service: Service):
+        return public_view(service.retake(user, str(interview_id), payload.request_id))
+
+    @app.post("/api/interviews/{interview_id}/answers/{index}/retry-grade", response_model=InterviewView, tags=["Interviews"])
+    def retry_grade(interview_id: UUID, index: QuestionIndex, payload: VersionedRequest,
+                    tasks: BackgroundTasks, user: User, service: Service):
+        item, job = service.retry_grade(user, str(interview_id), index, payload)
+        if job: tasks.add_task(service.grade_answer, user, str(interview_id), index, job)
+        return public_view(item)
+
+    @app.post("/api/interviews/{interview_id}/answers/{index}/skip", response_model=InterviewView, tags=["Interviews"])
+    def skip_answer(interview_id: UUID, index: QuestionIndex, payload: VersionedRequest, user: User, service: Service):
+        return public_view(service.skip_answer(user, str(interview_id), index, payload))
+
     @app.post("/api/interviews/{interview_id}/answers/{index}", response_model=InterviewView,
               status_code=202, tags=["Interviews"])
     def submit_answer(interview_id: UUID, index: QuestionIndex, payload: SubmitAnswer,
@@ -194,7 +211,8 @@ def create_app(*, service: InterviewService | None = None,
             follow = item.get("follow_up")
             if follow and follow["status"] == "generating":
                 tasks.add_task(service.generate_follow_up, user, str(interview_id), follow["request_id"])
-            tasks.add_task(service.grade_answer, user, str(interview_id), index, grading_id)
+            else:
+                tasks.add_task(service.grade_answer, user, str(interview_id), index, grading_id)
         return public_view(item)
 
     @app.get("/api/interviews/{interview_id}/progress", response_model=Progress, tags=["Interviews"])
@@ -227,8 +245,11 @@ def create_app(*, service: InterviewService | None = None,
         return public_view(item)
 
     @app.post("/api/interviews/{interview_id}/follow-up/skip", response_model=InterviewView, tags=["Interviews"])
-    def skip_follow_up(interview_id: UUID, payload: FollowUpAction, user: User, service: Service):
-        item, _ = service.finish_follow_up(user, str(interview_id), payload, skip=True)
+    def skip_follow_up(interview_id: UUID, payload: FollowUpAction, tasks: BackgroundTasks, user: User, service: Service):
+        item, job = service.finish_follow_up(user, str(interview_id), payload, skip=True)
+        if job:
+            follow = next(f for f in item["follow_ups"] if f["request_id"] == payload.request_id)
+            tasks.add_task(service.grade_answer, user, str(interview_id), follow["parent_index"], job)
         return public_view(item)
 
     @app.post("/api/interviews/{interview_id}/finalize", response_model=InterviewView, tags=["Interviews"])

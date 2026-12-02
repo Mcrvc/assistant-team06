@@ -1,0 +1,248 @@
+from copy import deepcopy
+from types import SimpleNamespace
+import pytest
+from fastapi.testclient import TestClient
+from assistant import interview_follow_up
+from assistant.interview_ai import MockInterviewAI
+from assistant.interview_schemas import CreateInterview, FinalizeInterview, VersionedRequest, InterviewView
+from assistant.interview_store import SQLAlchemyInterviewRepository
+from assistant.interviews import InterviewService, InterviewError, public_view
+from assistant.web import create_app
+
+
+@pytest.fixture
+def context(tmp_path, monkeypatch):
+    repository = SQLAlchemyInterviewRepository.local(tmp_path / "coaching.sqlite")
+    service = InterviewService(repository, MockInterviewAI())
+    monkeypatch.setattr(interview_follow_up, "generate", lambda *args: None)
+    app = create_app(service=service, auth_resolver=lambda request: request.headers.get("x-owner", "owner"))
+    with TestClient(app) as client:
+        yield service, client
+    repository.close()
+
+
+def create(service):
+    return service.create("owner", CreateInterview(job_profile={"title": "Intern"}))
+
+
+def complete(service, client, item, answer="I ran tests."):
+    path = "/api/interviews/" + item["id"]
+    for index in range(len(item["questions"])):
+        state = client.get(path).json()
+        result = client.post(path + f"/answers/{index}", json={"revision": state["revision"], "text": answer})
+        assert result.status_code == 202, result.text
+    state = client.get(path).json()
+    result = client.post(path + "/finalize", json={"revision": state["revision"]})
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+def test_retake_reuses_snapshot_and_compares_latest_attempt(context, monkeypatch):
+    service, client = context
+    first = complete(service, client, create(service))
+    monkeypatch.setattr(service, "_questions_for", lambda *args: pytest.fail("Retake regenerated questions"))
+    child = service.retake("owner", first["id"], "request-1")
+    assert child["questions"] == first["questions"]
+    assert child["parent_interview_id"] == first["id"]
+    assert child["attempt_number"] == 2
+    assert service.retake("owner", first["id"], "request-1") == child
+    second = complete(service, client, child, " ".join(["I verified the result with tests"] * 8))
+    assert second["report"]["retake_comparison"]["compared_to_attempt"] == 1
+    assert second["report"]["retake_comparison"]["improved_areas"]
+    third = service.retake("owner", first["id"], "request-2")
+    assert third["parent_interview_id"] == second["id"]
+    assert third["root_interview_id"] == first["id"]
+    assert third["attempt_number"] == 3
+    assert third["follow_ups"] == [] and all(a["grading_status"] == "unanswered" for a in third["answers"])
+    assert client.get("/api/interviews/" + first["id"]).json()["report"] == first["report"]
+
+
+def test_retake_permissions_incomplete_and_protected_deletion(context):
+    service, client = context
+    item = create(service)
+    path = "/api/interviews/" + item["id"]
+    assert client.post(path + "/retake", json={"request_id": "one"}).status_code == 409
+    assert client.post(path + "/retake", json={"request_id": "one"}, headers={"x-owner": "other"}).status_code == 404
+    complete(service, client, item)
+    assert client.post(path + "/retake", json={"request_id": "one"}).status_code == 201
+    assert client.delete(path).status_code == 409
+
+
+def test_skip_empty_replay_all_skipped_and_legacy_schema(context):
+    service, client = context
+    item = create(service)
+    old_view = public_view(deepcopy(item))
+    assert InterviewView.model_validate(old_view).attempt_number == 1
+    path = "/api/interviews/" + item["id"]
+    for index in range(3):
+        body = {"revision": client.get(path).json()["revision"]}
+        result = client.post(path + f"/answers/{index}/skip", json=body)
+        assert result.status_code == 200
+        assert client.post(path + f"/answers/{index}/skip", json=body).status_code == 200
+    state = client.get(path).json()
+    assert state["progress"]["skipped"] == 3 and state["progress"]["answered"] == 0
+    final = client.post(path + "/finalize", json={"revision": state["revision"]}).json()
+    assert final["report"]["label"] == "Incomplete"
+    assert {row["label"] for row in final["report"]["items"]} == {"Skipped"}
+    assert final["report"]["unassessed_note"]
+    assert not final["report"]["weaknesses"]
+    assert client.post(path + "/answers/0/skip", json={"revision": final["revision"]}).status_code == 409
+
+
+def test_skipped_answer_can_be_answered_again(context):
+    service, client = context
+    item = create(service)
+    path = "/api/interviews/" + item["id"]
+    state = client.post(path + "/answers/0/skip", json={"revision": 0}).json()
+    assert client.post(path + "/answers/0", json={"revision": state["revision"], "text": "I ran tests."}).status_code == 202
+    assert client.get(path).json()["answers"][0]["grading_status"] == "graded"
+
+
+@pytest.mark.parametrize("follow_action", ["answer", "skip"])
+def test_only_one_grade_after_follow_up_is_closed(context, monkeypatch, follow_action):
+    service, client = context
+    monkeypatch.setattr(interview_follow_up, "generate", lambda *args: {"quote": "tests", "question": "How did you verify the tests?"})
+    original = service.ai.grade_answer
+    calls = []
+    def grade(*args):
+        calls.append(args[-1])
+        return original(*args)
+    monkeypatch.setattr(service.ai, "grade_answer", grade)
+    item = create(service)
+    path = "/api/interviews/" + item["id"]
+    client.post(path + "/answers/0", json={"revision": 0, "text": "I ran tests."})
+    assert calls == []
+    state = client.get(path).json()
+    body = {"revision": state["revision"], "request_id": state["follow_up"]["request_id"]}
+    if follow_action == "answer": body["text"] = "I compared results before and after."
+    assert client.post(path + "/follow-up/" + follow_action, json=body).status_code == 200
+    assert client.post(path + "/follow-up/" + follow_action, json=body).status_code == 200
+    assert len(calls) == 1
+    assert client.get(path).json()["answers"][0]["grading_status"] == "graded"
+
+
+def test_coaching_fields_and_pii_safe_structured_input(context):
+    service, client = context
+    final = complete(service, client, create(service))
+    report = final["report"]
+    assert report["jd_alignment"] and report["weaknesses"] and report["practice_plan"]
+    assert all(item["improvement_tip"] for item in report["items"])
+    from assistant.coaching import summary_input
+    payload = summary_input([{"question": "Q?", "feedback": "Email me at secret@example.com", "answer": "PRIVATE", "cv": "PRIVATE"}],
+                            {"title": "Intern", "description": "Contact secret@example.com", "cv": "PRIVATE"})
+    assert "PRIVATE" not in str(payload) and "secret@example.com" not in str(payload)
+
+
+def test_research_budget_caps_retries_and_preserves_partial_notes(monkeypatch):
+    from assistant import aiworker, ai, research_budget
+    clock = [0.0]
+    monkeypatch.setattr(research_budget.time, "monotonic", lambda: clock[0])
+    monkeypatch.setenv("AI_RESEARCH_BUDGET_S", "2")
+    def complete(*args, **kwargs):
+        clock[0] += 1
+        return SimpleNamespace(text="SEARCH: Python", model="test")
+    monkeypatch.setattr(aiworker, "complete", complete)
+    def search(*args, **kwargs):
+        clock[0] += 1
+        return [SimpleNamespace(source="https://example.test", text="Verified research fact")]
+    monkeypatch.setattr(aiworker, "search_web", search)
+    chunks, notes = aiworker.do_research("Intern", [])
+    assert len(chunks) == 1 and "Verified research fact" in notes
+    assert clock[0] == 2
+    assert research_budget.remaining() is None
+
+
+def test_structured_summary_uses_provider_and_rejects_unsupported_jd_claims(monkeypatch):
+    import json
+    from assistant import coaching
+    items = [{"question": "Explain tests", "criteria": ["Verification"], "verdict": "Good", "score": 8, "feedback": "Verified outcome"}]
+    payload = coaching.fallback(items, {"title": "Intern"})
+    payload.pop("model"); payload.pop("used_fallback")
+    def complete(*args, **kwargs):
+        return SimpleNamespace(text=json.dumps(payload), model="test-real")
+    result = coaching.generate(items, {"title": "Intern"}, complete)
+    assert not result["used_fallback"] and result["model"] == "test-real"
+    payload["jd_alignment"]["met"][0]["requirement"] = "Invented requirement"
+    assert coaching.generate(items, {"title": "Intern"}, complete)["used_fallback"]
+
+
+def test_skip_during_selection_cancels_late_grading(context, monkeypatch):
+    from assistant.interview_schemas import SubmitAnswer
+    service, client = context
+    item = create(service)
+    state, job = service.submit_answer("owner", item["id"], 0, SubmitAnswer(revision=0, text="I ran tests."))
+    def select(*args):
+        service.skip_answer("owner", item["id"], 0, VersionedRequest(revision=state["revision"]))
+        return None
+    monkeypatch.setattr(interview_follow_up, "generate", select)
+    monkeypatch.setattr(service.ai, "grade_answer", lambda *args: pytest.fail("Skipped answer was graded"))
+    service.generate_follow_up("owner", item["id"], state["follow_up"]["request_id"])
+    service.grade_answer("owner", item["id"], 0, job)
+    assert service.get("owner", item["id"])["answers"][0]["grading_status"] == "skipped"
+
+
+def test_grading_job_is_claimed_once_and_can_retry_after_restart(context, monkeypatch):
+    import threading
+    from assistant.interview_schemas import SubmitAnswer
+    service, client = context
+    item = create(service)
+    state, job = service.submit_answer("owner", item["id"], 0, SubmitAnswer(revision=0, text="I ran tests."))
+    entered, release = threading.Event(), threading.Event()
+    original = service.ai.grade_answer
+    calls = []
+    def grade(*args):
+        calls.append(args)
+        entered.set()
+        assert release.wait(5)
+        return original(*args)
+    monkeypatch.setattr(service.ai, "grade_answer", grade)
+    worker = threading.Thread(target=service.grade_answer, args=("owner", item["id"], 0, job))
+    worker.start()
+    try:
+        assert entered.wait(3)
+        service.grade_answer("owner", item["id"], 0, job)
+        assert len(calls) == 1
+    finally:
+        release.set()
+        worker.join(5)
+    assert service.get("owner", item["id"])["answers"][0]["grading_status"] == "graded"
+
+
+def test_research_deadline_caps_http_timeout_and_retry_wait(monkeypatch):
+    from assistant import ai, research_budget
+    monkeypatch.setenv("AI_RESEARCH_BUDGET_S", "2")
+    clock = [0.0]
+    monkeypatch.setattr(research_budget.time, "monotonic", lambda: clock[0])
+    sleeps = []
+    def sleep(delay):
+        sleeps.append(delay)
+        clock[0] += delay
+    monkeypatch.setattr(ai.time, "sleep", sleep)
+    with research_budget.window():
+        assert research_budget.bounded_timeout(60) == 2
+        with pytest.raises(research_budget.ResearchBudgetExpired):
+            ai.call_with_retry(lambda: (_ for _ in ()).throw(ai.AiUnavailableError("test")), attempts=3, delay_s=5)
+    assert sleeps == [2]
+
+
+def test_pending_job_can_retry_after_process_restart(context, monkeypatch):
+    service, client = context
+    item = create(service)
+    path = "/api/interviews/" + item["id"]
+    client.post(path + "/answers/0", json={"revision": 0, "text": "I ran tests."})
+    state = service.get("owner", item["id"])
+    old_job = state["answers"][0]["grading_id"]
+    state["answers"][0].update(grading_status="pending", grading_started_at="2000-01-01T00:00:00+00:00", grade=None)
+    service.repository.save(state, state["version"])
+    calls = []
+    original = service.ai.grade_answer
+    def grade(*args):
+        calls.append(args)
+        return original(*args)
+    monkeypatch.setattr(service.ai, "grade_answer", grade)
+    body = {"revision": state["revision"]}
+    assert client.post(path + "/answers/0/retry-grade", json=body).status_code == 200
+    assert client.post(path + "/answers/0/retry-grade", json=body).status_code == 200
+    saved = client.get(path).json()
+    assert saved["answers"][0]["grading_id"] != old_job
+    assert saved["answers"][0]["grading_status"] == "graded" and len(calls) == 1

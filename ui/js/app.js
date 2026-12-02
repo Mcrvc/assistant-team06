@@ -413,6 +413,9 @@
 
     return {
       id: view?.id || existing?.id,
+      rootInterviewId: view?.root_interview_id || null,
+      parentInterviewId: view?.parent_interview_id || null,
+      attemptNumber: view?.attempt_number || 1,
       name: typeof view?.name === "string" && view.name.trim()
         ? view.name.slice(0, 200)
         : (existing?.name || "Interview"),
@@ -440,6 +443,30 @@
       server: true
     };
   }
+  async function startRetake(interview, button) {
+    if (!interview.server || !interview.finished || button.disabled) return;
+    button.disabled = true;
+    const key = `yourin:retake-request:${interview.id}`;
+    let requestId;
+    try {
+      requestId = sessionStorage.getItem(key) || crypto.randomUUID();
+      sessionStorage.setItem(key, requestId);
+    } catch (_) { requestId = crypto.randomUUID(); }
+    try {
+      const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}/retake`, {
+        method: "POST", body: JSON.stringify({ request_id: requestId }),
+        loading: { title: "Preparing your next attempt", detail: "Reusing the saved questions and criteria.", coldStartAfter: null }
+      });
+      if (!result.ok || !result.data) return;
+      const next = serverInterviewFromView(result.data);
+      account.interviews = [next, ...account.interviews.filter(x => x.id !== next.id)];
+      account.activeId = next.id;
+      save();
+      try { sessionStorage.removeItem(key); } catch (_) {}
+      go(`interview.html?id=${encodeURIComponent(next.id)}`);
+    } finally { button.disabled = false; }
+  }
+
   function saveJob() {
     account.job = Object.fromEntries(jobKeys.map(key => {
       const el = $("#" + key);
@@ -1620,6 +1647,8 @@
       } else if (status === "rejected") {
         const code = Array.isArray(interview.answerErrors) ? interview.answerErrors[currentStep] : null;
         element.textContent = code ? `Rejected (${code})` : "Rejected - resubmit";
+      } else if (status === "skipped") {
+        element.textContent = "Skipped";
       } else if (status === "draft") {
         element.textContent = "Draft";
       } else {
@@ -1634,15 +1663,21 @@
         retry.textContent = "Retry grading";
         retry.addEventListener("click", async () => {
           const follow = activeFollowUp();
-          if (follow?.status !== "answered") return;
           retry.disabled = true;
-          await followWrite("/retry-grade", { request_id: follow.request_id });
+          if (follow?.status === "answered") await followWrite("/retry-grade", { request_id: follow.request_id });
+          else await enqueueServerWrite(async () => {
+            const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}/answers/${currentStep}/retry-grade`, {
+              method: "POST", body: JSON.stringify({ revision: interview.revision }), loading: false, notify: true });
+            if (result.ok && result.data) applyServerView(interview, result.data, { preserveDrafts: true });
+            else if (result.status === 409) await refreshServerInterview();
+            startGradingPoll();
+          });
           retry.disabled = false;
           updateAnswerStatusUI();
         });
         element.after(retry);
       }
-      retry.hidden = activeFollowUp()?.status !== "answered" || !["pending", "rejected"].includes(status);
+      retry.hidden = ["generating", "ready"].includes(activeFollowUp()?.status) || !["pending", "rejected"].includes(status);
     }
 
     if (isServerInterview()) {
@@ -1889,6 +1924,7 @@
         updateCharCount();
       }
       if (micToggleBtn) micToggleBtn.disabled = follow?.status === "answered";
+      document.getElementById("skip-question-btn")?.classList.toggle("is-hidden", follow?.status === "answered");
       if (prevBtn) {
         prevBtn.classList.toggle("is-hidden", currentStep === 0 && !follow);
         prevBtn.disabled = false;
@@ -1985,6 +2021,48 @@
     }
     prevBtn?.addEventListener("click", () => changeQuestion(-1, prevBtn));
     nextBtn?.addEventListener("click", () => changeQuestion(1, nextBtn));
+
+    const skipBtn = document.getElementById("skip-question-btn");
+    skipBtn?.addEventListener("click", async () => {
+      if (changingQuestion || followBusy || exitTarget || !isServerInterview()) return;
+      const index = currentStep;
+      const follow = visibleFollowUp();
+      changingQuestion = true;
+      clearDecisionTimer();
+      awaitingFollowIndex = null;
+      skipBtn.disabled = true;
+      nextBtn.disabled = true;
+      if (isRecording) stopRecording();
+      stopRobotMime();
+      try {
+        let ok;
+        if (follow?.status === "ready") {
+          ok = await followWrite("/skip", { request_id: follow.request_id });
+        } else if (follow) {
+          ok = true;
+        } else {
+          ok = await enqueueServerWrite(async () => {
+            const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}/answers/${index}/skip`, {
+              method: "POST", loading: false, notify: true,
+              body: JSON.stringify({ revision: interview.revision })
+            });
+            if (result.ok && result.data) {
+              // Explicitly discarding this composer must not be kept as an unsent draft.
+              interview.answers[index] = "";
+              applyServerView(interview, result.data, { preserveDrafts: true });
+              return true;
+            }
+            if (result.status === 409) await refreshServerInterview();
+            return false;
+          });
+        }
+        if (ok) { await moveToNextMain(index); startGradingPoll(); }
+      } finally {
+        changingQuestion = false;
+        skipBtn.disabled = false;
+        nextBtn.disabled = false;
+      }
+    });
 
     const exitBackground = $$(".site-header, .interview-panel, .site-footer");
     function setExitDialogOpen(open) {
@@ -2384,13 +2462,41 @@
       if (gridHead) gridHead.classList.remove("is-hidden");
       if (emptyContainer) emptyContainer.classList.add("is-hidden");
 
-      account.interviews.forEach((interview, index) => {
+      const groups = new Map();
+      for (const item of account.interviews) {
+        const key = item.rootInterviewId || item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      }
+      const groupContainers = new Map();
+      for (const [key, attempts] of groups) {
+        const container = document.createElement(attempts.length > 1 ? "details" : "div");
+        container.className = "interview-attempt-group";
+        if (attempts.length > 1) {
+          const summary = document.createElement("summary");
+          const root = attempts.find(x => x.id === key) || attempts[attempts.length - 1];
+          summary.textContent = `${root.name} - ${attempts.length} attempts`;
+          container.append(summary);
+          container.open = attempts.some(x => x.id === account.activeId);
+        }
+        groupContainers.set(key, container);
+        listContainer.append(container);
+      }
+      [...account.interviews].sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
+        const index = account.interviews.findIndex(x => x.id === interview.id);
+
         const row = document.createElement("div");
         row.className = "storage-row-card";
 
         // Col 1: Name (inline editable)
         const colName = document.createElement("div");
         colName.className = "col-name-wrap";
+        if ((groups.get(interview.rootInterviewId || interview.id)?.length || 0) > 1) {
+          const attemptLabel = document.createElement("span");
+          attemptLabel.className = "attempt-label";
+          attemptLabel.textContent = `Attempt ${interview.attemptNumber || 1}`;
+          colName.append(attemptLabel);
+        }
 
         const title = document.createElement("span");
         title.className = "session-title";
@@ -2500,6 +2606,7 @@
         const colProgress = document.createElement("div");
         colProgress.className = "col-progress-text";
         colProgress.textContent = `${Math.min(answeredQuestions, totalQuestions)} / ${totalQuestions} Questions`;
+        if (interview.progress?.skipped) colProgress.textContent += ` - ${interview.progress.skipped} skipped`;
 
         // Col 4: Status
         const colStatus = document.createElement("div");
@@ -2549,10 +2656,19 @@
           renderInterviews();
         }
 
-        colActions.append(actionLink, deleteBtn);
+        colActions.append(actionLink);
+        if (interview.finished) {
+          const retake = document.createElement("button");
+          retake.type = "button";
+          retake.className = "btn btn-secondary";
+          retake.textContent = "Retake";
+          retake.addEventListener("click", () => startRetake(interview, retake));
+          colActions.append(retake);
+        }
+        colActions.append(deleteBtn);
 
         row.append(colName, colDate, colProgress, colStatus, colActions);
-        listContainer.append(row);
+        groupContainers.get(interview.rootInterviewId || interview.id).append(row);
       });
     }
 
@@ -2673,22 +2789,38 @@
           ? "No feedback was returned for this answer."
           : "This answer has not been graded yet.");
       feedbackBlock.append(feedbackHeader, feedbackCopy);
+      if (item?.label === "Needs Improvement" && item.improvement_tip) {
+        const coaching = document.createElement("section");
+        coaching.className = "improvement-tip";
+        const heading = document.createElement("h3");
+        heading.textContent = "How to improve";
+        const text = document.createElement("p");
+        text.textContent = item.improvement_tip;
+        coaching.append(heading, text);
+        feedbackBlock.append(coaching);
+      }
+      if (item?.previous_attempt) {
+        const prior = document.createElement("p");
+        prior.className = "previous-attempt";
+        prior.textContent = `Previous: ${item.previous_attempt.label} - Current: ${item.label}. ${item.previous_attempt.feedback_summary}`;
+        feedbackBlock.append(prior);
+      }
 
       columns.append(answerBlock);
       const practices = report?.follow_ups?.length ? report.follow_ups : (report?.follow_up ? [report.follow_up] : []);
-      for (const follow of practices.filter(f => f.status === "answered" && f.parent_index === index)) {
+      for (const follow of practices.filter(f => ["answered", "skipped"].includes(f.status) && f.parent_index === index)) {
         const block = document.createElement("section");
         block.className = "report-follow-up";
         const header = document.createElement("div");
         header.className = "report-col-header";
         const title = document.createElement("h3");
-        title.textContent = "Follow-up";
+        title.textContent = follow.status === "skipped" ? "Follow-up (Skipped)" : "Follow-up";
         header.append(title);
         const question = document.createElement("p");
         question.textContent = follow.question;
         const answer = document.createElement("p");
         answer.className = "preserve-lines";
-        answer.textContent = follow.answer;
+        answer.textContent = follow.status === "skipped" ? "No clarification was submitted." : follow.answer;
         block.append(header, question, answer);
         answerBlock.append(block);
       }
@@ -2703,59 +2835,66 @@
     }
 
     function bindRetakeButton(interview) {
-      const retakeBtn = $("#retake-interview-btn");
-      if (!retakeBtn) return;
+      const button = document.getElementById("retake-interview-btn");
+      button?.addEventListener("click", event => { event.preventDefault(); startRetake(interview, button); });
+    }
 
-      retakeBtn.addEventListener("click", async event => {
-        event.preventDefault();
-        if (interview.server === true && interview.id) {
-          const jobProfile = interview.jobProfile || {
-            title: (interview.job && interview.job["job-title"]) || "",
-            domain: (interview.job && interview.job.domain) || "",
-            company: (interview.job && interview.job.company) || "",
-            level: (interview.job && interview.job.position) || "",
-            description: (interview.job && interview.job["job-source"]) || ""
-          };
-          const cvText = Array.isArray(interview.cv) ? buildCvText(interview.cv) : (typeof interview.cv === "string" ? interview.cv : null);
-          const payload = {
-            job_profile: jobProfile,
-            cv: cvText,
-            name: `Retake ${interview.name || "Interview"}`.slice(0, 200)
-          };
-          const result = await api.request("/api/interviews", {
-            method: "POST",
-            body: JSON.stringify(payload),
-            loading: { title: "Creating your interview", detail: "Writing interview questions...", coldStartAfter: null }
-          });
-          if (!result.ok || !result.data || !result.data.id) {
-            window.YourinErrors?.showToast?.("Unable to create a retake interview. Please try again.", { type: "error" });
-            return;
-          }
-          const viewResult = await api.request(`/api/interviews/${encodeURIComponent(result.data.id)}`, {
-            loading: false,
-            notify: true
-          });
-          const view = viewResult.ok ? viewResult.data : null;
-          const createdRetake = addServerInterview(result.data, view, {
-            name: payload.name,
-            cv: Array.isArray(interview.cv) ? interview.cv : ["", "", "", ""],
-            cvPdf: interview.cvPdf,
-            cvMode: interview.cvMode || "text",
-            job: interview.job ? { ...interview.job } : {},
-            jobProfile
-          });
-          go(`interview.html?id=${encodeURIComponent(createdRetake.id)}`);
-        } else {
-          const newInt = startInterview(
-            interview.cv,
-            interview.cvPdf,
-            interview.cvMode === "pdf" ? "saved" : (interview.cv && interview.cv.some(s => s && s.trim()) ? "custom" : "none")
-          );
-          if (interview.job) newInt.job = { ...interview.job };
-          save();
-          go("interview.html");
-        }
-      });
+    function appendCoaching(parent, title, rows) {
+      if (!rows?.length) return;
+      const section = document.createElement("section");
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      const list = document.createElement("ul");
+      for (const text of rows) {
+        const row = document.createElement("li");
+        row.textContent = text;
+        list.append(row);
+      }
+      section.append(heading, list);
+      parent.append(section);
+    }
+    function renderCoaching(report) {
+      document.getElementById("coaching-report")?.remove();
+      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison) return;
+      const box = document.createElement("section");
+      box.id = "coaching-report";
+      box.className = "panel coaching-report";
+      const title = document.createElement("h2");
+      title.textContent = "Coaching Summary";
+      box.append(title);
+      if (report.overall_comment) {
+        const overview = document.createElement("p");
+        overview.textContent = report.overall_comment;
+        box.append(overview);
+      }
+      document.getElementById("report-summary")?.classList.add("is-hidden");
+      const alignmentTitle = document.createElement("h3");
+      alignmentTitle.textContent = "JD Alignment";
+      box.append(alignmentTitle);
+      const alignment = document.createElement("div");
+      alignment.className = "coaching-grid";
+      appendCoaching(alignment, "Demonstrated vs. JD", report.jd_alignment?.met?.length ? report.jd_alignment.met.map(x => `${x.requirement} - ${x.basis}`) : ["No demonstrated criterion was recorded for the assessed answers."]);
+      appendCoaching(alignment, "Gaps vs. JD", report.jd_alignment?.gaps?.length ? report.jd_alignment.gaps.map(x => `${x.requirement} - ${x.gap_detail}`) : ["No assessed gap was recorded. Unassessed questions are listed separately."]);
+      box.append(alignment);
+      appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No assessed strength was recorded in this attempt."]);
+      appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."]);
+      appendCoaching(box, "Next Practice Steps", report.practice_plan);
+      if (report.unassessed_note) {
+        const note = document.createElement("p");
+        note.textContent = report.unassessed_note;
+        box.append(note);
+      }
+      const comparison = report.retake_comparison;
+      if (comparison) {
+        const heading = document.createElement("h3");
+        heading.textContent = `Progress vs. Previous Attempt (Attempt ${comparison.compared_to_attempt})`;
+        const text = document.createElement("p");
+        text.textContent = comparison.summary;
+        box.append(heading, text);
+        appendCoaching(box, "Improved Areas", comparison.improved_areas);
+        appendCoaching(box, "Remaining Gaps", comparison.remaining_gaps);
+      }
+      cardsContainer.before(box);
     }
 
     function renderReport(interview) {
@@ -2806,6 +2945,7 @@
         summary.classList.toggle("is-hidden", !summaryValue.trim());
       }
 
+      renderCoaching(report);
       bindRetakeButton(interview);
       showReportState("content");
     }

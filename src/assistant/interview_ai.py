@@ -139,7 +139,9 @@ class TeamInterviewAI:
                 "criteria": [c["good"] for c in rubric["criteria"]], "rubric": rubric,
             })
         return {"questions": questions, "model": self.model,
-                "used_fallback": generated.get("source") != "nvidia"}
+                "used_fallback": generated.get("source") != "nvidia",
+                "research_seconds": generated.get("research_seconds", 0.0),
+                "research_truncated": generated.get("research_truncated", False)}
 
     def grade_answer(self, job_profile: dict, question: dict, answer: str) -> dict:
         if not question.get("rubric"):
@@ -152,11 +154,10 @@ class TeamInterviewAI:
             # Do not forward provider messages, which may quote private answers.
             raise GradeRejected(exc.code) from None
 
-    def summarize_interview(self, items: list[dict]) -> dict:
-        # The worker itself forwards only question/verdict/score/feedback and
-        # never raises for a provider failure, but a missing entry point on an
-        # older worker must still degrade through SafeInterviewAI.
-        return self.worker.summarize_interview(items, timeout_s=self.timeout_s)
+    def summarize_interview(self, items: list[dict], *, job_profile=None, previous_items=None) -> dict:
+        if job_profile is None:
+            return self.worker.summarize_interview(items, timeout_s=self.timeout_s)
+        return self.worker.summarize_interview(items, job_profile=job_profile, previous_items=previous_items, timeout_s=self.timeout_s)
 
     def validate_job_profile(self, job_profile: dict) -> None:
         """Run the planner's job-validity gate without writing questions."""
@@ -470,22 +471,35 @@ class SafeInterviewAI:
         return {"summary": summary, "model": model[:200],
                 "used_fallback": bool(result.get("used_fallback", True))}
 
-    def summarize_interview(self, items: list[dict]) -> dict | None:
-        """One report paragraph, or None when no provider could summarise.
-
-        Never raises: a missing provider, a network failure or a malformed
-        payload degrades to the deterministic mock summary instead.
-        """
+    def summarize_interview(self, items: list[dict], *, job_profile=None, previous_items=None) -> dict | None:
+        from assistant.coaching import fallback
+        import inspect
+        base = fallback(items, job_profile) if job_profile is not None else None
         try:
-            summary = self._summary_of(self.provider.summarize_interview(deepcopy(items)))
+            method = self.provider.summarize_interview
+            options = {"job_profile": deepcopy(job_profile)} if job_profile is not None and "job_profile" in inspect.signature(method).parameters else {}
+            if previous_items is not None and "previous_items" in inspect.signature(method).parameters:
+                options["previous_items"] = deepcopy(previous_items)
+            raw = method(deepcopy(items), **options)
+            summary = self._summary_of(raw)
+            if summary and base is not None:
+                from assistant.interview_schemas import JDAlignment
+                if isinstance(raw.get("jd_alignment"), dict):
+                    base["jd_alignment"] = JDAlignment.model_validate(raw["jd_alignment"]).model_dump()
+                    for key in ("strengths", "weaknesses", "practice_plan", "unassessed_note"):
+                        if key in raw: base[key] = raw[key]
+                if not summary["used_fallback"]:
+                    base.update(summary)
+                    if raw.get("comparison"):
+                        from assistant.interview_schemas import CoachingComparison
+                        base["comparison"] = CoachingComparison.model_validate(raw["comparison"]).model_dump()
+                from assistant.interview_schemas import CoachingSummary
+                return CoachingSummary.model_validate(base).model_dump()
+            if summary: return summary
         except Exception:
-            summary = None
-        if summary is None:
-            try:
-                summary = self._summary_of(self.fallback.summarize_interview(items))
-            except Exception:
-                return None
-        return summary
+            pass
+        if base is not None: return fallback(items, job_profile)
+        return self._summary_of(self.fallback.summarize_interview(items))
 
     def validate_job_profile(self, job_profile: dict) -> None:
         """Run the provider's job-validity gate; refusals always propagate."""

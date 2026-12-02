@@ -103,3 +103,16 @@ Quy tac bo sung:
   gia tri mac dinh, khong nam trong `.env.example`). Bien `INTERVIEW_*`
   thuoc ve lop phong van, khong su dung
   cho muc dich gui CV trong tai lieu nay ngoai `INTERVIEW_ALLOW_CV_TO_AI`.
+
+## 10. Báo cáo huấn luyện và retake — 02/12/2026
+
+- Bước tổng kết mới chỉ nhận các trường JD được chọn: title, company, domain,
+  level và description giới hạn độ dài. Nội dung này cùng câu hỏi, tiêu chí,
+  nhãn đánh giá, feedback và gợi ý cải thiện được che thông tin liên hệ bằng
+  `mask_cv_pii()` trước khi gửi AI. Không truyền trường CV hoặc toàn bộ đáp án.
+- Khi so sánh retake, chỉ gửi những trường đánh giá tương tự của lần trước;
+  không gửi CV cũ, toàn bộ buổi phỏng vấn hay thông tin đăng nhập.
+- Retake lưu lại snapshot JD/CV/câu hỏi trong dữ liệu của cùng chủ sở hữu để
+  luyện lại. Việc lưu snapshot không tự cấp quyền gửi CV vào tổng kết.
+- Các phép thử cho bản triển khai dùng JD và đáp án hoàn toàn giả; không dùng
+  CV thật hoặc dữ liệu user trên Supabase chung.

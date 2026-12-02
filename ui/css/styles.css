@@ -4075,3 +4075,16 @@ body.has-loading { overflow: hidden; }
     font-size: 12px;
   }
 }
+
+/* Coaching and related attempts retain the existing report layout. */
+.coaching-report { padding: 28px; margin: 24px 0; overflow-wrap: anywhere; }
+.coaching-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
+.coaching-report li { margin: 10px 0; }
+.improvement-tip, .previous-attempt { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 16px; }
+.interview-attempt-group { min-width: 0; }
+.interview-attempt-group > summary { padding: 18px; cursor: pointer; font-weight: 600; }
+.loading-tip { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; }
+@media (max-width: 720px) { .coaching-grid { grid-template-columns: 1fr; } }
+
+.coaching-grid > section, .coaching-report > section { padding: 18px; border: 1px solid var(--line); border-radius: 14px; margin: 16px 0; background: var(--soft); }
+.attempt-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
