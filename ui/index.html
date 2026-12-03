@@ -9,7 +9,7 @@
   <meta name="description" content="Yourin helps you practice company-tailored technical and behavioral interviews and get clear, evidence-based AI feedback.">
   <title>Yourin · Ace your next interview</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261203">
+  <link rel="stylesheet" href="css/styles.css?v=20261204">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
@@ -52,10 +52,6 @@
         <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
         <span class="brand-text">Yourin</span>
       </a>
-      <div class="header-right guest-actions" data-auth-visible="guest">
-        <a class="btn btn-secondary" href="sign-in.html">Sign In</a>
-        <a class="btn btn-primary" href="sign-up.html">Sign Up</a>
-      </div>
       <div class="header-right" data-auth-visible="auth" hidden>
         <a class="profile-link" href="profile.html" aria-label="Profile" title="Profile" data-nav="profile">
           <img class="header-avatar" src="assets/avatar.svg" alt="">
@@ -93,36 +89,7 @@
       </div>
 
       <div class="hero-banner-artwork">
-        <div class="hero-preview" aria-hidden="true">
-          <div class="hero-preview-window">
-            <div class="hero-preview-topbar">
-              <span class="hero-preview-dots"><span></span><span></span><span></span></span>
-              <span class="hero-preview-label">AI Mock Interview</span>
-              <span class="hero-preview-live"><span class="hero-preview-live-dot"></span>Live</span>
-            </div>
-            <div class="hero-preview-body">
-              <span class="hero-preview-prompt-label">Question 2 of 6 · Behavioral</span>
-              <div class="hero-preview-prompt">
-                <p>Tell me about a time you had to influence a decision without authority.</p>
-              </div>
-              <div class="hero-preview-wave">
-                <span style="--h: 36%"></span><span style="--h: 62%"></span><span style="--h: 88%"></span>
-                <span style="--h: 52%"></span><span style="--h: 74%"></span><span style="--h: 42%"></span>
-                <span style="--h: 84%"></span><span style="--h: 58%"></span><span style="--h: 96%"></span>
-                <span style="--h: 48%"></span><span style="--h: 70%"></span><span style="--h: 40%"></span>
-              </div>
-              <div class="hero-preview-score">
-                <div class="hero-preview-score-head">
-                  <span>Answer strength</span>
-                  <strong>8.4</strong>
-                </div>
-                <div class="hero-preview-score-row"><span>Structure</span><span class="hero-preview-bar"><span style="width: 84%"></span></span><span class="hero-preview-value">84</span></div>
-                <div class="hero-preview-score-row"><span>Evidence</span><span class="hero-preview-bar"><span style="width: 78%"></span></span><span class="hero-preview-value">78</span></div>
-                <div class="hero-preview-score-row"><span>Clarity</span><span class="hero-preview-bar"><span style="width: 91%"></span></span><span class="hero-preview-value">91</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <img class="hero-orb" src="assets/dashboard-hero-banner.svg" alt="Yourin AI Interview Assistant">
       </div>
     </div>
   </section>
@@ -171,7 +138,7 @@
           </span>
           <span class="landing-step-label">Step 3</span>
           <h3>3. Review Feedback</h3>
-          <p>See scores, evidence from your answers and concrete suggestions for the next round.</p>
+          <p>See evidence-based feedback, clear strengths and concrete suggestions for the next round.</p>
         </article>
       </div>
     </div>
@@ -268,11 +235,11 @@
         <div class="showcase-copy">
           <span class="eyebrow">Clear next steps</span>
           <h2 id="feature-report-title">Actionable Performance Reports</h2>
-          <p>After each session, get a detailed report with scores, evidence from your answers and sample improvements you can apply in the very next practice round.</p>
+          <p>After each session, review qualitative, evidence-based feedback for every answer: what worked, what needs improvement and a clearer way to say it next time.</p>
           <ul class="showcase-points">
-            <li>Per-question scores for structure, evidence and clarity</li>
-            <li>Specific quotes showing what worked and what to tighten</li>
-            <li>Suggested answer improvements you can practise immediately</li>
+            <li>Per-question feedback labelled <strong>Good</strong> or <strong>Needs Improvement</strong></li>
+            <li>Specific evidence drawn from your own answer</li>
+            <li>Suggested improvements you can practise in the next round</li>
           </ul>
         </div>
         <div class="showcase-visual">
@@ -282,18 +249,26 @@
               <span class="showcase-window-title">Performance report</span>
             </div>
             <div class="showcase-window-body">
-              <div class="showcase-report-head">
-                <div><span class="showcase-mini-label">Overall score</span><strong>8.4<span>/10</span></strong></div>
-                <span class="showcase-improved">↑ 1.6 this round</span>
+              <div class="showcase-report-overview">
+                <div>
+                  <span class="showcase-mini-label">Overall feedback</span>
+                  <p>Clear ownership and a measurable result. Add a little more detail on the trade-offs you considered.</p>
+                </div>
+                <span class="showcase-result-badge is-good">Good</span>
               </div>
-              <div class="showcase-report-bars">
-                <div class="showcase-report-row"><span>Structure</span><span class="showcase-bar"><span style="width: 84%"></span></span><strong>84</strong></div>
-                <div class="showcase-report-row"><span>Evidence</span><span class="showcase-bar"><span style="width: 78%"></span></span><strong>78</strong></div>
-                <div class="showcase-report-row"><span>Clarity</span><span class="showcase-bar"><span style="width: 91%"></span></span><strong>91</strong></div>
+              <div class="showcase-report-items">
+                <div class="showcase-report-item">
+                  <div class="showcase-report-item-head"><span>Question 1</span><span class="showcase-result-badge is-good">Good</span></div>
+                  <p>You explained the situation and backed it up with a concrete result.</p>
+                </div>
+                <div class="showcase-report-item">
+                  <div class="showcase-report-item-head"><span>Question 2</span><span class="showcase-result-badge is-improve">Needs Improvement</span></div>
+                  <p>Add evidence from your own actions and one measurable outcome.</p>
+                </div>
               </div>
               <div class="showcase-feedback-grid">
-                <div class="showcase-feedback showcase-feedback--good"><span>What worked</span><p>Clear ownership and a measurable result.</p></div>
-                <div class="showcase-feedback showcase-feedback--next"><span>Try next time</span><p>Add one sentence on the trade-off you chose.</p></div>
+                <div class="showcase-feedback showcase-feedback--good"><span>Evidence found</span><p>“We reduced response time by 30%.”</p></div>
+                <div class="showcase-feedback showcase-feedback--next"><span>Suggested improvement</span><p>Close with what you would do differently next time.</p></div>
               </div>
             </div>
           </div>
