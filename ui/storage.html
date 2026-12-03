@@ -8,13 +8,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Your Interviews · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261204">
+  <link rel="stylesheet" href="css/styles.css?v=20261205">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261203" defer></script>
+  <script src="js/app.js?v=20261205" defer></script>
 </head>
 <body data-page="storage">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -49,14 +49,30 @@
 <main id="main" class="page storage-page">
   <section class="panel storage-panel">
     <div class="storage-header">
-      <h1>Your Interviews</h1>
-      <a class="btn btn-primary btn-compact-new" href="job-profile.html" data-new-interview>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="12" y1="5" x2="12" y2="19"></line>
-          <line x1="5" y1="12" x2="19" y2="12"></line>
-        </svg>
-        <span>New Interview</span>
-      </a>
+      <div class="storage-header-top">
+        <h1>Your Interviews</h1>
+        <a class="btn btn-primary btn-compact-new" href="job-profile.html" data-new-interview>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>New Interview</span>
+        </a>
+      </div>
+      <div class="storage-toolbar">
+        <label class="storage-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="interview-search" placeholder="Search interviews..." aria-label="Search interviews" autocomplete="off">
+        </label>
+        <div class="storage-filters" role="group" aria-label="Filter interviews by status">
+          <button type="button" class="filter-pill is-active" data-status-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="filter-pill" data-status-filter="finished" aria-pressed="false">Finished</button>
+          <button type="button" class="filter-pill" data-status-filter="in-progress" aria-pressed="false">In Progress</button>
+        </div>
+      </div>
     </div>
 
     <!-- 5-Column Grid Header -->
@@ -73,12 +89,20 @@
       <!-- Populated dynamically by app.js -->
     </div>
 
-    <!-- Empty State -->
+    <!-- Empty State: no interviews saved at all -->
     <div class="storage-empty is-hidden" id="storage-empty">
       <div class="empty-icon">📁</div>
       <h3>No saved interviews</h3>
       <p>You haven't completed or started any interview sessions yet.</p>
       <a class="btn" href="job-profile.html" data-new-interview>Start an interview <span aria-hidden="true">→</span></a>
+    </div>
+
+    <!-- Empty State: interviews exist but none match the current filters -->
+    <div class="storage-empty is-hidden" id="storage-no-results">
+      <div class="empty-icon">🔍</div>
+      <h3>No matching interviews</h3>
+      <p>Try a different name or status filter.</p>
+      <button type="button" class="btn btn-secondary" id="storage-clear-filters">Clear filters</button>
     </div>
   </section>
 </main>

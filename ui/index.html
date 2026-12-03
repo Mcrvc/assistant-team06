@@ -9,87 +9,43 @@
   <meta name="description" content="Yourin helps you practice company-tailored technical and behavioral interviews and get clear, evidence-based AI feedback.">
   <title>Yourin · Ace your next interview</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261204">
+  <link rel="stylesheet" href="css/styles.css?v=20261205">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
   <script src="js/app.js?v=20261203" defer></script>
-  <style id="hero-orb-styles">
-    .hero-banner-artwork {
-      display: flex;
-      align-items: center;
-      justify-content: center;
+  <script>
+    // Mark the page for the two-stage hero intro only when motion is allowed.
+    if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      document.documentElement.classList.add('hero-intro');
     }
-    .hero-orb {
-      display: block;
-      width: 100%;
-      max-width: 400px;
-      height: auto;
-      animation: hero-orb-float 4s ease-in-out infinite;
-    }
-    @keyframes hero-orb-float {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-8px); }
-    }
-    @media (max-width: 900px) {
-      .hero-orb { max-width: 340px; }
-    }
-    @media (max-width: 720px) {
-      .hero-orb { max-width: 280px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .hero-orb { animation: none; }
-    }
-  </style>
+  </script>
 </head>
 <body data-page="index">
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header guest-header">
-    <nav class="header-inner" aria-label="Main navigation">
-      <a class="brand header-brand" href="index.html">
-        <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
-        <span class="brand-text">Yourin</span>
-      </a>
-      <div class="header-right" data-auth-visible="auth" hidden>
-        <a class="profile-link" href="profile.html" aria-label="Profile" title="Profile" data-nav="profile">
-          <img class="header-avatar" src="assets/avatar.svg" alt="">
-          <span class="profile-name" data-username></span>
-        </a>
-        <span class="header-divider" aria-hidden="true"></span>
-        <a class="header-logout-link" href="index.html" data-sign-out aria-label="Sign out" title="Sign out">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-            <polyline points="16 17 21 12 16 7"></polyline>
-            <line x1="21" y1="12" x2="9" y2="12"></line>
-          </svg>
-          <span class="logout-text">Sign out</span>
-        </a>
-      </div>
-    </nav>
-  </header>
   <main id="main" class="page landing-page">
 
   <!-- Guest product landing hero -->
   <section class="dashboard-hero-banner landing-hero" aria-labelledby="landing-hero-title">
     <div class="dashboard-hero-inner">
       <div class="hero-banner-content">
-        <span class="eyebrow">AI-powered interview practice</span>
-        <h1 class="hero-banner-title" id="landing-hero-title">Walk into your next interview ready.</h1>
-        <p class="hero-banner-description">Practice realistic mock interviews built around your CV and target role. Get instant, evidence-based feedback so you can sharpen every answer before the real thing.</p>
-        <div class="hero-banner-action">
+        <div class="hero-brand-lockup" data-hero-reveal="1">
+          <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
+          <span class="brand-text">Yourin</span>
+        </div>
+        <span class="eyebrow" data-hero-reveal="1">AI-powered interview practice</span>
+        <h1 class="hero-banner-title" id="landing-hero-title" aria-label="Ready-Set-Hire">Ready-Set-Hire</h1>
+        <p class="hero-banner-description" data-hero-reveal="1">Practice realistic mock interviews built around your CV and target role. Get instant, evidence-based feedback so you can sharpen every answer before the real thing.</p>
+        <div class="hero-banner-action" data-hero-reveal="2">
           <a class="btn btn-hero-primary" href="sign-up.html">
             <span>Get Started</span>
             <span class="btn-arrow" aria-hidden="true">&rarr;</span>
           </a>
           <a class="btn btn-hero-secondary" href="sign-in.html">Sign In</a>
         </div>
-        <p class="hero-trust">Free to start <span aria-hidden="true">·</span> CV-tailored questions <span aria-hidden="true">·</span> Instant feedback</p>
-      </div>
-
-      <div class="hero-banner-artwork">
-        <img class="hero-orb" src="assets/dashboard-hero-banner.svg" alt="Yourin AI Interview Assistant">
+        <p class="hero-trust" data-hero-reveal="2">Free to start <span aria-hidden="true">·</span> CV-tailored questions <span aria-hidden="true">·</span> Instant feedback</p>
       </div>
     </div>
   </section>
@@ -159,29 +115,9 @@
           </ul>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-window" aria-hidden="true">
-            <div class="showcase-window-bar">
-              <span class="showcase-dots"><span></span><span></span><span></span></span>
-              <span class="showcase-window-title">Interview setup</span>
-            </div>
-            <div class="showcase-window-body">
-              <div class="showcase-source-card">
-                <span class="showcase-source-icon">CV</span>
-                <div><strong>CV_Anna_Nguyen.pdf</strong><small>Experience parsed successfully</small></div>
-                <span class="showcase-tick">✓</span>
-              </div>
-              <div class="showcase-source-card">
-                <span class="showcase-source-icon showcase-source-icon--role">JD</span>
-                <div><strong>Product Designer</strong><small>Northstar Labs · Job description</small></div>
-                <span class="showcase-tick">✓</span>
-              </div>
-              <div class="showcase-question-list">
-                <span class="showcase-mini-label">Questions tailored to you</span>
-                <div class="showcase-question"><span>01</span>How did you measure the impact of your last redesign?</div>
-                <div class="showcase-question"><span>02</span>Walk me through a trade-off you made with limited research.</div>
-                <div class="showcase-question"><span>03</span>How do you align engineering and product on scope?</div>
-              </div>
-            </div>
+          <div class="showcase-placeholder" aria-hidden="true">
+            <!-- Drop a real product screenshot or GIF here, e.g.
+                 <img src="assets/feature-role-questions.png" alt="Role and CV-tailored questions"> -->
           </div>
         </div>
       </div>
@@ -200,31 +136,9 @@
           </ul>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-window showcase-window--room" aria-hidden="true">
-            <div class="showcase-window-bar">
-              <span class="showcase-dots"><span></span><span></span><span></span></span>
-              <span class="showcase-window-title">Mock interview room</span>
-              <span class="showcase-live"><span></span>Live</span>
-            </div>
-            <div class="showcase-window-body">
-              <div class="showcase-ai-row">
-                <span class="showcase-ai-avatar">Y</span>
-                <div class="showcase-ai-bubble">
-                  <span>YORI · AI Interviewer</span>
-                  <p>What was the hardest part of that project, and how did you handle it?</p>
-                </div>
-              </div>
-              <div class="showcase-wave" aria-hidden="true">
-                <span></span><span></span><span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span><span></span><span></span>
-                <span></span><span></span><span></span><span></span>
-              </div>
-              <div class="showcase-answer-box">
-                <span>Your answer</span>
-                <p>We had a tight deadline, so I split the work into...</p>
-              </div>
-              <div class="showcase-recording"><span></span>Recording · 01:24</div>
-            </div>
+          <div class="showcase-placeholder" aria-hidden="true">
+            <!-- Drop a real product screenshot or GIF here, e.g.
+                 <img src="assets/feature-mock-room.png" alt="AI mock interview room"> -->
           </div>
         </div>
       </div>
@@ -243,34 +157,9 @@
           </ul>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-window showcase-window--report" aria-hidden="true">
-            <div class="showcase-window-bar">
-              <span class="showcase-dots"><span></span><span></span><span></span></span>
-              <span class="showcase-window-title">Performance report</span>
-            </div>
-            <div class="showcase-window-body">
-              <div class="showcase-report-overview">
-                <div>
-                  <span class="showcase-mini-label">Overall feedback</span>
-                  <p>Clear ownership and a measurable result. Add a little more detail on the trade-offs you considered.</p>
-                </div>
-                <span class="showcase-result-badge is-good">Good</span>
-              </div>
-              <div class="showcase-report-items">
-                <div class="showcase-report-item">
-                  <div class="showcase-report-item-head"><span>Question 1</span><span class="showcase-result-badge is-good">Good</span></div>
-                  <p>You explained the situation and backed it up with a concrete result.</p>
-                </div>
-                <div class="showcase-report-item">
-                  <div class="showcase-report-item-head"><span>Question 2</span><span class="showcase-result-badge is-improve">Needs Improvement</span></div>
-                  <p>Add evidence from your own actions and one measurable outcome.</p>
-                </div>
-              </div>
-              <div class="showcase-feedback-grid">
-                <div class="showcase-feedback showcase-feedback--good"><span>Evidence found</span><p>“We reduced response time by 30%.”</p></div>
-                <div class="showcase-feedback showcase-feedback--next"><span>Suggested improvement</span><p>Close with what you would do differently next time.</p></div>
-              </div>
-            </div>
+          <div class="showcase-placeholder" aria-hidden="true">
+            <!-- Drop a real product screenshot or GIF here, e.g.
+                 <img src="assets/feature-performance-report.png" alt="Actionable performance report"> -->
           </div>
         </div>
       </div>
@@ -290,6 +179,35 @@
 
   </main>
   <footer class="site-footer"><span>Yourin · Interview AI Assistant</span></footer>
+  <script>
+    (function () {
+      if (!document.documentElement.classList.contains('hero-intro')) return;
+      var heading = document.getElementById('landing-hero-title');
+      if (!heading) return;
+
+      var fullText = heading.textContent.trim();
+      var textNode = document.createTextNode('');
+      var cursor = document.createElement('span');
+      cursor.className = 'hero-type-cursor';
+      cursor.setAttribute('aria-hidden', 'true');
+
+      heading.textContent = '';
+      heading.appendChild(textNode);
+      heading.appendChild(cursor);
+
+      var index = 0;
+      var timer = window.setInterval(function () {
+        textNode.nodeValue += fullText.charAt(index++);
+        if (index >= fullText.length) {
+          window.clearInterval(timer);
+          cursor.classList.add('is-done');
+          document.querySelectorAll('.landing-hero [data-hero-reveal]').forEach(function (el) {
+            el.classList.add('is-revealing');
+          });
+        }
+      }, 75);
+    })();
+  </script>
   <script src="js/auth-guard.js?v=20261203"></script>
 </body>
 </html>

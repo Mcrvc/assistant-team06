@@ -8,24 +8,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261204">
+  <link rel="stylesheet" href="css/styles.css?v=20261205">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261203" defer></script>
+  <script src="js/app.js?v=20261205" defer></script>
   <style id="hero-orb-styles">
+    .dashboard-hero-inner {
+      padding: 80px 24px;
+      min-height: 440px;
+    }
     .hero-banner-artwork {
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 12px 0;
     }
     .hero-orb {
       display: block;
       width: 100%;
       max-width: 400px;
+      max-height: 320px;
       height: auto;
+      object-fit: contain;
       animation: hero-orb-float 4s ease-in-out infinite;
     }
     @keyframes hero-orb-float {
@@ -33,10 +40,23 @@
       50% { transform: translateY(-8px); }
     }
     @media (max-width: 900px) {
-      .hero-orb { max-width: 340px; }
+      .dashboard-hero-inner {
+        padding: 64px 32px;
+        min-height: 0;
+      }
+      .hero-orb {
+        max-width: 340px;
+        max-height: 270px;
+      }
     }
     @media (max-width: 720px) {
-      .hero-orb { max-width: 280px; }
+      .dashboard-hero-inner {
+        padding: 56px 24px;
+      }
+      .hero-orb {
+        max-width: 280px;
+        max-height: 220px;
+      }
     }
     @media (prefers-reduced-motion: reduce) {
       .hero-orb { animation: none; }
@@ -112,7 +132,7 @@
   </section>
 
   <!-- How It Works -->
-  <section class="dashboard-how landing-how" id="how-it-works" aria-labelledby="how-it-works-title">
+  <section class="dashboard-how landing-how is-hidden" id="how-it-works" aria-labelledby="how-it-works-title">
     <div class="dashboard-container">
       <div class="how-header">
         <h2 id="how-it-works-title">How It Works</h2>
