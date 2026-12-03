@@ -2972,9 +2972,23 @@
         feedbackBlock.append(coaching);
       }
       if (item?.previous_attempt) {
-        const prior = document.createElement("p");
+        // One labelled block so "last time" and "this time" can never be mixed up.
+        const prior = document.createElement("section");
         prior.className = "previous-attempt";
-        prior.textContent = `Previous: ${item.previous_attempt.label} - Current: ${item.label}. ${item.previous_attempt.feedback_summary}`;
+        const heading = document.createElement("h3");
+        heading.textContent = "Compared with your last attempt";
+        const change = document.createElement("p");
+        change.textContent = `Last attempt: ${item.previous_attempt.label} → This attempt: ${item.label}`;
+        const lastTime = {
+          Skipped: "You skipped this question last time.",
+          Unanswered: "You did not answer this question last time.",
+          Rejected: "Last time this answer could not be graded."
+        }[item.previous_attempt.label];
+        const detail = document.createElement("p");
+        detail.textContent = lastTime
+          || (item.previous_attempt.feedback_summary ? `Last time: ${item.previous_attempt.feedback_summary}` : "");
+        prior.append(heading, change);
+        if (detail.textContent) prior.append(detail);
         feedbackBlock.append(prior);
       }
 
@@ -2998,7 +3012,7 @@
       }
       if (item?.includes_follow_up) {
         const note = document.createElement("p");
-        note.textContent = "This feedback includes your original answer and follow-up.";
+        note.textContent = "This feedback grades your answer together with your follow-up reply.";
         feedbackBlock.append(note);
       }
       columns.append(feedbackBlock);

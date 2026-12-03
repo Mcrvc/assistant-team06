@@ -187,7 +187,7 @@ def test_follow_up_browser_round_trip(browser_page, website, monkeypatch):
     cards = page.locator("#report-cards > article")
     expect(cards).to_have_count(3)
     expect(cards.first.locator(".report-follow-up")).to_contain_text("I added six integration tests.")
-    expect(cards.first).to_contain_text("This feedback includes your original answer and follow-up.")
+    expect(cards.first).to_contain_text("This feedback grades your answer together with your follow-up reply.")
     expect(cards.first.locator(".feedback-eval-badge")).not_to_contain_text("/10")
     expect(page.locator("#report-overall")).not_to_contain_text("/10")
     expect(page.locator("#report-notice")).not_to_contain_text("exact text matching")
