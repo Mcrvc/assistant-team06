@@ -32,6 +32,7 @@
   let speakToken = 0;
   let recognition = null;
   let isListening = false;
+  let retryTimer = null;
   // Bug log: let the candidate pick a microphone. The choice is per browser.
   const MIC_KEY = "yourin-mic-device";
   let micStream = null;
@@ -251,8 +252,16 @@
     return true;
   }
 
+  function clearRetryTimer() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
+
   function stopListening() {
     isListening = false;
+    clearRetryTimer();
     if (recognition) {
       const active = recognition;
       recognition = null;
@@ -276,6 +285,7 @@
     if (isListening) return true;
 
     stopSpeaking();
+    clearRetryTimer();
 
     const rec = new SpeechRecognition();
     rec.lang = callbacks.lang || "en-US";
@@ -287,9 +297,13 @@
       typeof callbacks.getText === "function" ? callbacks.getText() : ""
     ).trim();
     let finalTranscript = "";
+    let usingTrack = false;
+    let lastNetworkNotifyAt = 0;
+    let pendingNetworkRetry = false;
 
     rec.onresult = (event) => {
       if (recognition !== rec) return;
+      pendingNetworkRetry = false;
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const transcript = event.results[i][0]?.transcript || "";
@@ -309,7 +323,21 @@
     rec.onerror = (event) => {
       if (recognition !== rec) return;
       if (event.error === "no-speech" && isListening) return;
+      if (event.error === "network" && isListening) {
+        if (usingTrack) {
+          usingTrack = false;
+          releaseMicrophone();
+        }
+        pendingNetworkRetry = true;
+        const now = Date.now();
+        if (now - lastNetworkNotifyAt >= 8000) {
+          lastNetworkNotifyAt = now;
+          if (typeof callbacks.onError === "function") callbacks.onError("network");
+        }
+        return;
+      }
       isListening = false;
+      clearRetryTimer();
       recognition = null;
       releaseMicrophone();
       if (typeof callbacks.onError === "function") callbacks.onError(event.error);
@@ -318,12 +346,25 @@
     rec.onend = () => {
       if (recognition !== rec) return;
       if (isListening) {
+        if (pendingNetworkRetry) {
+          pendingNetworkRetry = false;
+          clearRetryTimer();
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!isListening || recognition !== rec) return;
+            try {
+              startRecognition(rec);
+            } catch (_) { /* Keep UI state until the user stops recording. */ }
+          }, 1500);
+          return;
+        }
         try {
           startRecognition(rec);
           return;
         } catch (_) { /* Fall through to end state if restart fails. */ }
       }
       isListening = false;
+      clearRetryTimer();
       recognition = null;
       releaseMicrophone();
       if (typeof callbacks.onEnd === "function") callbacks.onEnd();
@@ -332,8 +373,9 @@
     recognition = rec;
     isListening = true;
     const deviceId = getMicrophone();
-    if (deviceId && micPickerSupported()) {
-      // Open the chosen microphone first; errors are reported through onError.
+    const needsCustomTrack = Boolean(deviceId && deviceId !== "default" && micPickerSupported());
+    if (needsCustomTrack) {
+      // Open the chosen microphone first; fall back to default rec.start() if track start fails.
       navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } })
         .then(stream => {
           if (recognition !== rec) {
@@ -341,13 +383,19 @@
             return;
           }
           micStream = stream;
+          usingTrack = true;
           try {
             startRecognition(rec);
           } catch (_) {
-            isListening = false;
-            recognition = null;
+            usingTrack = false;
             releaseMicrophone();
-            if (typeof callbacks.onError === "function") callbacks.onError("start-failed");
+            try {
+              rec.start();
+            } catch (_) {
+              isListening = false;
+              recognition = null;
+              if (typeof callbacks.onError === "function") callbacks.onError("start-failed");
+            }
           }
         })
         .catch(error => {

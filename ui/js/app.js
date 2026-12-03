@@ -2258,9 +2258,17 @@
       "language-not-supported": "Speech-to-text does not support English in this browser. Please type your answer."
     };
 
+    function showMicNotice(message) {
+      if (window.YourinErrors && typeof window.YourinErrors.showToast === "function") {
+        window.YourinErrors.showToast(message, { type: "warning" });
+        return;
+      }
+      showAnswerError(message);
+    }
+
     function startRecording() {
       if (!window.Voice?.sttSupported()) {
-        showAnswerError("Voice input works in Chrome or Edge. In this browser, please type your answer.");
+        showMicNotice("Voice input works in Chrome or Edge. In this browser, please type your answer.");
         return;
       }
       const recordingStep = currentStep;
@@ -2291,10 +2299,10 @@
             updateCharCount();
           },
           onError: (err) => {
-            // stopRecording() resets the button text, so show the reason afterwards.
-            if (isRecording) stopRecording();
+            // Keep the mic active on transient network errors; only stop on fatal errors.
+            if (err !== "network" && isRecording) stopRecording();
             if (err !== "aborted") {
-              showAnswerError(MIC_ERRORS[err] || "Speech-to-text stopped unexpectedly. Please try again or type your answer.");
+              showMicNotice(MIC_ERRORS[err] || "Speech-to-text stopped unexpectedly. Please try again or type your answer.");
             }
           },
           onEnd: () => {
@@ -2305,7 +2313,7 @@
       }
 
       stopRecording();
-      showAnswerError("Could not start speech recognition. Please try again or type your answer.");
+      showMicNotice("Could not start speech recognition. Please try again or type your answer.");
     }
 
     function stopRecording() {
