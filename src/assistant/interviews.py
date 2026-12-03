@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import logging
+import json
 from typing import Callable, Protocol
 from uuid import uuid4
 from copy import deepcopy
@@ -275,6 +276,8 @@ class InterviewService:
         try:
             item = self.get(owner_id, interview_id)
             follow = next((f for f in follow_ups(item) if f["request_id"] == request_id), None)
+            if self._grade_after_expired_follow_up(owner_id, item, follow):
+                return
             if not follow or follow["request_id"] != request_id or follow["status"] != "generating":
                 return
             try:
@@ -288,6 +291,8 @@ class InterviewService:
             for _ in range(10):
                 current = self.get(owner_id, interview_id)
                 target = next((f for f in follow_ups(current) if f["request_id"] == request_id), None)
+                if self._grade_after_expired_follow_up(owner_id, current, target):
+                    return
                 if (current["status"] == "finalized" or not target or target["request_id"] != request_id
                         or target["status"] != "generating"
                         or current["answers"][target["parent_index"]]["grading_id"] != target["parent_grading_id"]):
@@ -312,6 +317,21 @@ class InterviewService:
                     continue
         except Exception:
             logger.error("Follow-up generation did not finish; retry after the request expires")
+
+    def _grade_after_expired_follow_up(self, owner_id: str, item: dict, follow: dict | None) -> bool:
+        """Recover an expired decision without applying its late question.
+
+        get() marks expired decisions unavailable. Keep the existing job ID:
+        grade_answer's durable claim and late-result guards prevent duplicates.
+        """
+        if not follow or follow["status"] != "unavailable" or item["status"] == "finalized":
+            return False
+        answer = item["answers"][follow["parent_index"]]
+        if (answer["grading_status"] == "pending"
+                and answer["grading_id"] == follow["parent_grading_id"]
+                and not answer.get("grading_started_at")):
+            self.grade_answer(owner_id, item["id"], follow["parent_index"], follow["parent_grading_id"])
+        return True
 
     def finish_follow_up(self, owner_id: str, interview_id: str,
                          request: FollowUpAction | FollowUpAnswer, *, skip: bool = False) -> tuple[dict, str | None]:
@@ -560,6 +580,10 @@ class InterviewService:
                         "An interview with this name already exists. Please choose a different name.",
                     )
 
+        # Only reuse commentary within this finalize call, for an identical
+        # assessment snapshot. CAS retries must not repeat a costly model call.
+        summaries = {}
+
         def change(interview: dict) -> None:
             counts = progress(interview)
             if any(f["status"] == "ready" and f.get("automatic") for f in follow_ups(interview)):
@@ -648,12 +672,19 @@ class InterviewService:
                  "verdict": row["label"], "score": row.get("score"), "feedback": row["feedback"],
                  "improvement_tip": row.get("improvement_tip")}
                 for row in previous["report"]["items"]] if previous else None
-            try:
-                summary = self.ai.summarize_interview(summary_items, job_profile=interview["job_profile"],
-                                                      previous_items=previous_items)
-            except Exception:
-                from assistant.coaching import fallback
-                summary = fallback(summary_items, interview["job_profile"])
+            fingerprint = json.dumps({
+                "job_profile": interview["job_profile"], "questions": interview["questions"],
+                "answers": interview["answers"], "follow_ups": follow_ups(interview),
+                "previous_id": previous["id"] if previous else None, "previous_items": previous_items,
+            }, sort_keys=True, ensure_ascii=False, allow_nan=False)
+            if fingerprint not in summaries:
+                try:
+                    summaries[fingerprint] = self.ai.summarize_interview(
+                        summary_items, job_profile=interview["job_profile"], previous_items=previous_items)
+                except Exception:
+                    from assistant.coaching import fallback
+                    summaries[fingerprint] = fallback(summary_items, interview["job_profile"])
+            summary = deepcopy(summaries[fingerprint])
             if summary:
                 report["overall_comment"] = summary["summary"]
                 report["summary_model"] = summary["model"]

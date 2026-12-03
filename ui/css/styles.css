@@ -3276,6 +3276,7 @@ body.has-loading { overflow: hidden; }
 }
 .loading-bar span {
   position: absolute;
+  left: 0;
   top: 0;
   bottom: 0;
   width: 42%;
@@ -3306,7 +3307,7 @@ body.has-loading { overflow: hidden; }
 .loading-cancel { margin-top: 20px; }
 
 @keyframes loading-spin { to { transform: rotate(360deg); } }
-@keyframes loading-slide { from { left: -45%; } to { left: 100%; } }
+@keyframes loading-slide { from { transform: translateX(-108%); } to { transform: translateX(239%); } }
 @keyframes loading-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes loading-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes loading-swap { from { opacity: .25; transform: translateY(3px); } to { opacity: 1; transform: none; } }
