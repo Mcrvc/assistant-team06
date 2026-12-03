@@ -9,7 +9,7 @@
   <meta name="description" content="Yourin helps you practice company-tailored technical and behavioral interviews and get clear, evidence-based AI feedback.">
   <title>Yourin · Ace your next interview</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261205">
+  <link rel="stylesheet" href="css/styles.css?v=20261207">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
@@ -25,6 +25,21 @@
 </head>
 <body data-page="index">
   <a class="skip-link" href="#main">Skip to content</a>
+  <header class="landing-top-bar" id="landing-top-bar">
+    <a class="landing-top-brand" href="index.html" aria-label="Yourin home">
+      <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
+      <span class="brand-text">Yourin</span>
+    </a>
+    <nav class="landing-top-nav" aria-label="Primary">
+      <a href="#how-it-works">How It Works</a>
+      <a href="#features">Features</a>
+      <a href="#feature-reports">Reports</a>
+    </nav>
+    <nav class="landing-top-actions" aria-label="Account">
+      <a class="btn-top-signin" href="sign-in.html">Sign In</a>
+      <a class="btn-top-signup" href="sign-up.html">Sign Up</a>
+    </nav>
+  </header>
   <main id="main" class="page landing-page">
 
   <!-- Guest product landing hero -->
@@ -35,18 +50,20 @@
           <span class="brand-icon"><img src="assets/logo.svg" alt="" aria-hidden="true"></span>
           <span class="brand-text">Yourin</span>
         </div>
-        <span class="eyebrow" data-hero-reveal="1">AI-powered interview practice</span>
         <h1 class="hero-banner-title" id="landing-hero-title" aria-label="Ready-Set-Hire">Ready-Set-Hire</h1>
-        <p class="hero-banner-description" data-hero-reveal="1">Practice realistic mock interviews built around your CV and target role. Get instant, evidence-based feedback so you can sharpen every answer before the real thing.</p>
+        <p class="hero-banner-description" data-hero-reveal="1">Practice mock interviews tailored to your CV and role, with instant, evidence-based feedback.</p>
         <div class="hero-banner-action" data-hero-reveal="2">
           <a class="btn btn-hero-primary" href="sign-up.html">
             <span>Get Started</span>
             <span class="btn-arrow" aria-hidden="true">&rarr;</span>
           </a>
-          <a class="btn btn-hero-secondary" href="sign-in.html">Sign In</a>
         </div>
-        <p class="hero-trust" data-hero-reveal="2">Free to start <span aria-hidden="true">·</span> CV-tailored questions <span aria-hidden="true">·</span> Instant feedback</p>
       </div>
+    </div>
+    <div class="landing-hero-wave" aria-hidden="true">
+      <svg viewBox="0 0 1440 72" preserveAspectRatio="none" focusable="false">
+        <path d="M0,32 C320,72 640,0 960,36 C1180,60 1340,48 1440,28 L1440,72 L0,72 Z"></path>
+      </svg>
     </div>
   </section>
 
@@ -68,7 +85,7 @@
             </svg>
           </span>
           <span class="landing-step-label">Step 1</span>
-          <h3>1. Customize Your Interview</h3>
+          <h3>Customize Your Interview</h3>
           <p>Add your CV, target role and job description so every question fits your real experience.</p>
         </article>
 
@@ -81,7 +98,7 @@
             </svg>
           </span>
           <span class="landing-step-label">Step 2</span>
-          <h3>2. Practice with AI</h3>
+          <h3>Practice with AI</h3>
           <p>Answer realistic behavioral and technical questions in a focused, conversational mock room.</p>
         </article>
 
@@ -93,15 +110,20 @@
             </svg>
           </span>
           <span class="landing-step-label">Step 3</span>
-          <h3>3. Review Feedback</h3>
+          <h3>Review Feedback</h3>
           <p>See evidence-based feedback, clear strengths and concrete suggestions for the next round.</p>
         </article>
       </div>
     </div>
+    <div class="section-wave section-wave--to-white" aria-hidden="true">
+      <svg viewBox="0 0 1440 72" preserveAspectRatio="none" focusable="false">
+        <path d="M0,28 C280,68 580,4 920,40 C1160,64 1330,44 1440,24 L1440,72 L0,72 Z"></path>
+      </svg>
+    </div>
   </section>
 
   <!-- Alternating feature showcases -->
-  <section class="feature-showcase" aria-label="Yourin features">
+  <section class="feature-showcase" id="features" aria-label="Yourin features">
     <article class="showcase-row" aria-labelledby="feature-questions-title">
       <div class="dashboard-container showcase-row-inner">
         <div class="showcase-copy">
@@ -120,6 +142,11 @@
                  <img src="assets/feature-role-questions.png" alt="Role and CV-tailored questions"> -->
           </div>
         </div>
+      </div>
+      <div class="section-wave section-wave--to-mint" aria-hidden="true">
+        <svg viewBox="0 0 1440 72" preserveAspectRatio="none" focusable="false">
+          <path d="M0,36 C360,4 720,68 1080,32 C1260,14 1360,24 1440,36 L1440,72 L0,72 Z"></path>
+        </svg>
       </div>
     </article>
 
@@ -142,9 +169,14 @@
           </div>
         </div>
       </div>
+      <div class="section-wave section-wave--to-white" aria-hidden="true">
+        <svg viewBox="0 0 1440 72" preserveAspectRatio="none" focusable="false">
+          <path d="M0,24 C320,64 680,8 1020,42 C1220,62 1350,42 1440,24 L1440,72 L0,72 Z"></path>
+        </svg>
+      </div>
     </article>
 
-    <article class="showcase-row" aria-labelledby="feature-report-title">
+    <article class="showcase-row" id="feature-reports" aria-labelledby="feature-report-title">
       <div class="dashboard-container showcase-row-inner">
         <div class="showcase-copy">
           <span class="eyebrow">Clear next steps</span>
@@ -168,6 +200,11 @@
 
   <!-- Bottom CTA -->
   <section class="guest-cta" aria-labelledby="guest-cta-title">
+    <div class="section-wave section-wave--top-white" aria-hidden="true">
+      <svg viewBox="0 0 1440 72" preserveAspectRatio="none" focusable="false">
+        <path d="M0,0 L1440,0 L1440,28 C1200,64 880,8 520,42 C280,64 120,44 0,24 Z"></path>
+      </svg>
+    </div>
     <div class="dashboard-container guest-cta-inner">
       <div>
         <h2 id="guest-cta-title">Ready to ace your next interview?</h2>
@@ -206,6 +243,33 @@
           });
         }
       }, 75);
+    })();
+    (function () {
+      var bar = document.getElementById('landing-top-bar');
+      if (!bar) return;
+      var lastY = window.scrollY || 0;
+      var ticking = false;
+      function update() {
+        var y = window.scrollY || 0;
+        if (y <= 16) {
+          bar.classList.remove('is-scrolled', 'is-bar-hidden');
+        } else {
+          bar.classList.add('is-scrolled');
+          if (y > lastY + 6 && y > 80) {
+            bar.classList.add('is-bar-hidden');
+          } else if (y < lastY - 6) {
+            bar.classList.remove('is-bar-hidden');
+          }
+        }
+        lastY = y;
+        ticking = false;
+      }
+      window.addEventListener('scroll', function () {
+        if (!ticking) {
+          window.requestAnimationFrame(update);
+          ticking = true;
+        }
+      }, { passive: true });
     })();
   </script>
   <script src="js/auth-guard.js?v=20261203"></script>
