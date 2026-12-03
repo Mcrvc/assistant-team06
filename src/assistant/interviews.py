@@ -124,7 +124,9 @@ class InterviewService:
         previous = max((x for x in group if x["status"] == "finalized" and x["questions"] == source["questions"]),
                        key=lambda x: x.get("attempt_number", 1))
         now = _now()
-        item = {"id": new_id, "owner_id": owner_id, "name": root["name"][:150] + f" (Attempt {number}-{root_id[:6]})",
+        # Attempt numbers are unique inside a group and root names are unique per
+        # user, so the readable name needs no id suffix.
+        item = {"id": new_id, "owner_id": owner_id, "name": root["name"][:150] + f" (Attempt {number})",
                 "root_interview_id": root_id, "parent_interview_id": previous["id"], "attempt_number": number,
                 "retake_request_id": request_id, "job_profile": deepcopy(source["job_profile"]),
                 "cv": source.get("cv"), "questions": deepcopy(source["questions"]),
@@ -570,7 +572,10 @@ class InterviewService:
             return current
 
         target_name = (request.name or current["name"]).strip()
-        if target_name:
+        # A retake keeps its automatic "<root> (Attempt N)" name: the candidate is
+        # not asked to name it, so a later manual name elsewhere must not block it.
+        keeps_retake_name = bool(current.get("root_interview_id")) and target_name == current["name"].strip()
+        if target_name and not keeps_retake_name:
             for existing in self.list(owner_id):
                 if (existing.get("id") != interview_id
                         and (existing.get("name") or "").strip().casefold() == target_name.casefold()):

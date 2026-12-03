@@ -8,7 +8,10 @@ pytestmark = pytest.mark.slow
 
 def finish(page, name):
     page.wait_for_url("**/done-interview.html")
-    page.locator("#interview-name").fill(name)
+    if name is None:  # retake: the name field is hidden, the automatic name is kept
+        page.locator("#interview-name").wait_for(state="hidden")
+    else:
+        page.locator("#interview-name").fill(name)
     page.locator('#done-form button[type="submit"]').click()
     page.wait_for_url("**/report.html")
 
@@ -48,7 +51,8 @@ def test_coaching_retake_and_grouped_history(browser_page, website):
         page.locator("#answer").fill(draft)
         page.locator("#next-question-btn").click()
         if index < 2: expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
-    finish(page, "Coaching second attempt")
+    finish(page, None)
+    expect(page.locator("#report-name")).to_contain_text("Coaching first attempt (Attempt 2)")
     expect(page.locator("#coaching-report")).to_contain_text("Progress vs. Previous Attempt (Attempt 1)")
     expect(page.locator(".previous-attempt")).to_have_count(3)
 

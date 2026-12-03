@@ -8,14 +8,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261204">
+  <link rel="stylesheet" href="css/styles.css?v=20261208">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/voice.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261203" defer></script>
+  <script src="js/voice.js?v=20261208" defer></script>
+  <script src="js/app.js?v=20261208" defer></script>
 </head>
 <body data-page="interview">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -198,6 +198,10 @@
                 <span class="mic-btn-sub" id="mic-btn-sub">Click to start speech-to-text</span>
               </span>
             </button>
+            <label class="mic-select-wrap" for="mic-select" hidden>
+              <span class="sr-only">Microphone</span>
+              <select id="mic-select" class="mic-select" title="Choose microphone"></select>
+            </label>
           </div>
           <div class="voice-dock-right">
             <div class="voice-waveform" id="voice-waveform" aria-hidden="true">

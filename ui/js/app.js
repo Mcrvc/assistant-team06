@@ -2249,9 +2249,18 @@
       window.addEventListener("popstate", () => triggerSaveAndExit("dashboard.html"));
     } catch (_) {}
 
+    // Bug log: the mic failed silently in some browsers. Explain each failure.
+    const MIC_ERRORS = {
+      "not-allowed": "Microphone access is blocked. Allow the microphone for this site in your browser settings, or type your answer.",
+      "service-not-allowed": "This browser does not allow speech-to-text here. Try Chrome or Edge, or type your answer.",
+      "audio-capture": "No working microphone was found. Plug one in or choose another microphone next to the record button.",
+      "network": "Speech-to-text needs an internet connection (Chrome/Edge send audio to their speech service). Please type your answer.",
+      "language-not-supported": "Speech-to-text does not support English in this browser. Please type your answer."
+    };
+
     function startRecording() {
       if (!window.Voice?.sttSupported()) {
-        showAnswerError("Speech recognition is unavailable in this browser. Please type your answer.");
+        showAnswerError("Voice input works in Chrome or Edge. In this browser, please type your answer.");
         return;
       }
       const recordingStep = currentStep;
@@ -2282,10 +2291,11 @@
             updateCharCount();
           },
           onError: (err) => {
-            if (err === "not-allowed" && micSub) {
-              micSub.textContent = "Microphone access denied.";
-            }
+            // stopRecording() resets the button text, so show the reason afterwards.
             if (isRecording) stopRecording();
+            if (err !== "aborted") {
+              showAnswerError(MIC_ERRORS[err] || "Speech-to-text stopped unexpectedly. Please try again or type your answer.");
+            }
           },
           onEnd: () => {
             if (isRecording) stopRecording();
@@ -2322,6 +2332,37 @@
           startRecording();
         }
       });
+    }
+
+    // Microphone picker next to the record button (labels appear after permission).
+    const micSelect = $("#mic-select");
+    const ASK_MICS = "__ask__";
+    async function fillMicSelect(askPermission) {
+      const voice = window.Voice;
+      if (!micSelect || !voice?.sttSupported?.() || !voice.micPickerSupported?.()) return;
+      let mics = [];
+      try { mics = await voice.listMicrophones({ askPermission }); } catch (_) { mics = []; }
+      const saved = voice.getMicrophone();
+      const options = [new Option("Default microphone", "")];
+      mics.forEach((mic, index) => options.push(new Option(mic.label || `Microphone ${index + 1}`, mic.id)));
+      if (!mics.some(mic => mic.label)) options.push(new Option("Show my microphones…", ASK_MICS));
+      micSelect.replaceChildren(...options);
+      micSelect.value = mics.some(mic => mic.id === saved) ? saved : "";
+      micSelect.closest(".mic-select-wrap").hidden = false;
+    }
+    if (micSelect) {
+      micSelect.addEventListener("change", () => {
+        if (micSelect.value === ASK_MICS) {
+          fillMicSelect(true);
+          return;
+        }
+        window.Voice?.setMicrophone?.(micSelect.value);
+        if (isRecording) {   // switch device on the next recording
+          stopRecording();
+        }
+      });
+      navigator.mediaDevices?.addEventListener?.("devicechange", () => fillMicSelect(false));
+      fillMicSelect(false);
     }
 
     $$("[data-save-answer]").forEach(link => link.addEventListener("click", () => {
@@ -2365,6 +2406,16 @@
   }
 
   if (page === "done-interview") {
+    // A retake already has its "<name> (Attempt N)" name, so do not ask again.
+    const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
+    const nameField = $("#interview-name")?.closest(".field");
+    if (isRetake(activeInterview()) && nameField) {
+      nameField.hidden = true;
+      const note = document.createElement("p");
+      note.className = "retake-name-note";
+      note.textContent = `Saved as "${activeInterview().name}". No new name needed for a retake.`;
+      nameField.after(note);
+    }
     $("#done-form").addEventListener("submit", async event => {
       event.preventDefault();
       let interview = activeInterview();
@@ -2390,9 +2441,10 @@
         return;
       }
 
-      const name = $("#interview-name").value.trim();
+      const retake = isRetake(interview);
+      const name = retake ? "" : $("#interview-name").value.trim();
       const targetName = (name || interview.name || "New Interview").slice(0, 200);
-      if (account.interviews.some(item =>
+      if (!retake && account.interviews.some(item =>
         item && item.id !== interview.id
         && String(item.name || "").trim().toLowerCase() === targetName.trim().toLowerCase()
       )) {
@@ -2961,9 +3013,23 @@
         feedbackBlock.append(coaching);
       }
       if (item?.previous_attempt) {
-        const prior = document.createElement("p");
+        // One labelled block so "last time" and "this time" can never be mixed up.
+        const prior = document.createElement("section");
         prior.className = "previous-attempt";
-        prior.textContent = `Previous: ${item.previous_attempt.label} - Current: ${item.label}. ${item.previous_attempt.feedback_summary}`;
+        const heading = document.createElement("h3");
+        heading.textContent = "Compared with your last attempt";
+        const change = document.createElement("p");
+        change.textContent = `Last attempt: ${item.previous_attempt.label} → This attempt: ${item.label}`;
+        const lastTime = {
+          Skipped: "You skipped this question last time.",
+          Unanswered: "You did not answer this question last time.",
+          Rejected: "Last time this answer could not be graded."
+        }[item.previous_attempt.label];
+        const detail = document.createElement("p");
+        detail.textContent = lastTime
+          || (item.previous_attempt.feedback_summary ? `Last time: ${item.previous_attempt.feedback_summary}` : "");
+        prior.append(heading, change);
+        if (detail.textContent) prior.append(detail);
         feedbackBlock.append(prior);
       }
 
@@ -2987,7 +3053,7 @@
       }
       if (item?.includes_follow_up) {
         const note = document.createElement("p");
-        note.textContent = "This feedback includes your original answer and follow-up.";
+        note.textContent = "This feedback grades your answer together with your follow-up reply.";
         feedbackBlock.append(note);
       }
       columns.append(feedbackBlock);

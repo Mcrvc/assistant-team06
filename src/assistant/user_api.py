@@ -4,7 +4,10 @@ Routes, all behind the team's verified `get_current_user`:
 
 - `GET  /api/cv`        -> `{cv, cvMode, cvPdf}`; 404 `cv_not_found` if nothing saved
 - `PUT  /api/cv`        -> `{ok: true}`; writes `accounts.cv / cv_mode / cv_pdf`
-- `POST /api/feedback`  -> 201 `{ok: true}`; inserts one row into `feedback`
+- `POST /api/feedback`  -> 201 `{ok: true}`; inserts one row into `feedback`, then
+  (if `FEEDBACK_WEBHOOK_URL` is set) posts a short notice to that webhook (Discord/Slack)
+- `GET  /api/feedback`  -> `{feedback: [...]}` newest first; only for user ids listed in
+  `FEEDBACK_ADMIN_IDS` (comma separated Supabase user UUIDs), 403 otherwise
 
 Feedback contract agreed with Frontend (Khang, 09/11): `grade_rating` and
 `quality_rating` 1–5, `difficulty` easy/medium/hard, `comments` text,
@@ -19,6 +22,7 @@ No `from __future__ import annotations`: FastAPI must resolve the
 `Annotated[..., Depends(...)]` aliases created inside `build_router` at runtime.
 """
 import json
+import logging
 import os
 import threading
 from typing import Annotated, Any, Callable, Literal, Optional, Protocol
@@ -27,7 +31,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request as UrlRequest, build_opener
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints, model_validator
 
@@ -37,8 +41,11 @@ from assistant.interview_schemas import Contract
 from assistant.interviews import InterviewError
 from assistant.parsing import MAX_PDF_BYTES, extract_pdf_text
 
+logger = logging.getLogger(__name__)
+
 CV_FIELDS = 4
 RATING_MIN, RATING_MAX = 1, 5
+FEEDBACK_LIST_MAX = 200
 
 CvField = Annotated[str, Field(max_length=5000)]
 Rating = Annotated[int, Field(ge=RATING_MIN, le=RATING_MAX)]
@@ -81,6 +88,7 @@ class ProfileStore(Protocol):
     def get_cv(self, user_id: str) -> Optional[dict]: ...
     def save_cv(self, user_id: str, cv: dict) -> None: ...
     def add_feedback(self, user_id: str, feedback: dict) -> None: ...
+    def list_feedback(self, limit: int) -> list[dict]: ...
 
 
 class InMemoryProfileStore:
@@ -103,6 +111,10 @@ class InMemoryProfileStore:
     def add_feedback(self, user_id: str, feedback: dict) -> None:
         with self._lock:
             self.feedback.append({**feedback, "user_id": user_id})
+
+    def list_feedback(self, limit: int) -> list[dict]:
+        with self._lock:
+            return [dict(row) for row in reversed(self.feedback[-limit:])]
 
 
 def _storage_error() -> InterviewError:
@@ -186,6 +198,66 @@ class SupabaseProfileStore:
         self._send("POST", "feedback", {**feedback, "user_id": str(UUID(user_id))},
                    prefer="return=minimal")
 
+    def list_feedback(self, limit: int) -> list[dict]:
+        rows = self._send("GET", "feedback?select=id,user_id,created,grade_rating,quality_rating,"
+                                 f"difficulty,comments,would_recommend&order=created.desc&limit={int(limit)}")
+        if not isinstance(rows, list):
+            raise _storage_error()
+        return rows
+
+
+# ---------------------------------------------------------------- feedback delivery
+
+
+def feedback_admin_ids() -> set[str]:
+    """Supabase user ids allowed to read all feedback (`FEEDBACK_ADMIN_IDS`)."""
+    ids = set()
+    for raw in os.environ.get("FEEDBACK_ADMIN_IDS", "").split(","):
+        try:
+            ids.add(str(UUID(raw.strip())))
+        except ValueError:
+            continue
+    return ids
+
+
+def feedback_notice(feedback: dict) -> str:
+    """Short, PII-free text for the team channel (no user id, comments clipped)."""
+    recommend = {True: "yes", False: "no"}.get(feedback.get("would_recommend"), "-")
+    lines = [
+        "New Yourin system feedback",
+        f"AI grading accuracy: {feedback['grade_rating']}/5 | Question quality: {feedback['quality_rating']}/5"
+        f" | Difficulty: {feedback.get('difficulty') or '-'} | Would recommend: {recommend}",
+    ]
+    comments = " ".join(str(feedback.get("comments") or "").split())
+    if comments:
+        lines.append("Comments: " + (comments[:500] + "..." if len(comments) > 500 else comments))
+    return "\n".join(lines)
+
+
+_webhook_opener = build_opener(_NoAuthRedirect())
+
+
+def send_feedback_notice(feedback: dict, url: Optional[str] = None, *, opener: Any = None) -> bool:
+    """Post the notice to `FEEDBACK_WEBHOOK_URL`. Never raises: feedback is already saved."""
+    url = (url if url is not None else os.environ.get("FEEDBACK_WEBHOOK_URL", "")).strip()
+    if not url:
+        return False
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        logger.warning("FEEDBACK_WEBHOOK_URL must be an https URL; feedback notice not sent")
+        return False
+    text = feedback_notice(feedback)
+    # Discord reads "content", Slack reads "text"; each ignores the other key.
+    body = json.dumps({"content": text, "text": text}).encode()
+    request = UrlRequest(url, data=body, method="POST",
+                         headers={"Content-Type": "application/json", "User-Agent": "Yourin-feedback"})
+    try:
+        with (opener or _webhook_opener).open(request, timeout=5) as response:
+            return 200 <= response.status < 300
+    except (HTTPError, URLError, OSError, ValueError) as exc:
+        logger.warning("Feedback notice was not delivered: %s", type(exc).__name__)
+        return False
+
 
 def configured_profile_store() -> Optional[ProfileStore]:
     """Same switch as the interview storage, so both always use one backend."""
@@ -232,8 +304,21 @@ def build_router(current_user: Callable[..., str]) -> APIRouter:
         return {"text": text, "chars": len(text), "truncated": truncated}
 
     @router.post("/api/feedback", status_code=201)
-    def send_feedback(payload: SendFeedback, user: User, store: Store):
-        store.add_feedback(user, payload.model_dump())
-        return JSONResponse(status_code=201, content={"ok": True})
+    def send_feedback(payload: SendFeedback, user: User, store: Store, tasks: BackgroundTasks):
+        record = payload.model_dump()
+        store.add_feedback(user, record)
+        tasks.add_task(send_feedback_notice, record)
+        return JSONResponse(status_code=201, content={"ok": True}, background=tasks)
+
+    @router.get("/api/feedback")
+    def list_feedback(user: User, store: Store,
+                      limit: Annotated[int, Query(ge=1, le=FEEDBACK_LIST_MAX)] = 50):
+        try:
+            is_admin = str(UUID(user)) in feedback_admin_ids()
+        except ValueError:
+            is_admin = False
+        if not is_admin:
+            raise InterviewError(403, "forbidden", "Only team admins can read system feedback")
+        return {"feedback": store.list_feedback(limit)}
 
     return router

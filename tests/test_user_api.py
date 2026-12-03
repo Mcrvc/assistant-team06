@@ -263,3 +263,66 @@ def test_supabase_store_over_http_routes():
         assert client.put("/api/cv", json=CV, headers=ALICE).status_code == 200
         assert client.post("/api/feedback", json=FEEDBACK, headers=ALICE).status_code == 201
     assert [r["method"] for r in opener.requests] == ["PATCH", "POST"]
+
+
+# ---------------------------------------------------------------- feedback delivery (bug log: "sent to nobody")
+
+from assistant import user_api  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_real_feedback_delivery(monkeypatch):
+    # Empty values win over a developer's .env, so tests never post to a real webhook.
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "")
+    monkeypatch.setenv("FEEDBACK_ADMIN_IDS", "")
+
+
+def test_feedback_posts_notice_to_webhook(client, store, monkeypatch):
+    opener = FakeOpener((204, None))
+    monkeypatch.setattr(user_api, "_webhook_opener", opener)
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "https://discord.example/api/webhooks/1/abc")
+    assert client.post("/api/feedback", json=FEEDBACK, headers=ALICE).status_code == 201
+    assert len(store.feedback) == 1
+    [sent] = opener.requests
+    assert sent["method"] == "POST" and sent["url"] == "https://discord.example/api/webhooks/1/abc"
+    assert "AI grading accuracy: 4/5" in sent["body"]["content"] and sent["body"]["text"] == sent["body"]["content"]
+    assert ALICE_ID not in sent["body"]["content"]  # no user id in the team channel
+
+
+def test_feedback_still_saved_when_webhook_fails_or_is_not_https(client, store, monkeypatch):
+    monkeypatch.setattr(user_api, "_webhook_opener", FakeOpener((500, None)))
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "https://discord.example/hook")
+    assert client.post("/api/feedback", json=FEEDBACK, headers=ALICE).status_code == 201
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "http://insecure.example/hook")
+    assert user_api.send_feedback_notice(FEEDBACK) is False
+    assert client.post("/api/feedback", json=FEEDBACK, headers=ALICE).status_code == 201
+    assert len(store.feedback) == 2
+
+
+def test_no_webhook_configured_sends_nothing():
+    assert user_api.send_feedback_notice(FEEDBACK, url="") is False
+
+
+def test_feedback_notice_clips_comments_and_has_no_user_data():
+    text = user_api.feedback_notice({**FEEDBACK, "comments": "x " * 600, "would_recommend": None})
+    assert "Would recommend: -" in text and len(text) < 800 and text.endswith("...")
+
+
+def test_admin_can_list_feedback_newest_first(client, monkeypatch):
+    for rating in (1, 2, 3):
+        client.post("/api/feedback", json={**FEEDBACK, "grade_rating": rating}, headers=BOB)
+    assert client.get("/api/feedback", headers=ALICE).status_code == 403  # no admins configured
+    monkeypatch.setenv("FEEDBACK_ADMIN_IDS", f"not-a-uuid, {ALICE_ID}")
+    response = client.get("/api/feedback?limit=2", headers=ALICE)
+    assert response.status_code == 200
+    assert [row["grade_rating"] for row in response.json()["feedback"]] == [3, 2]
+    assert client.get("/api/feedback", headers=BOB).status_code == 403
+    assert client.get("/api/feedback?limit=0", headers=ALICE).status_code == 400
+
+
+def test_supabase_list_feedback_reads_newest_first():
+    store, opener = supabase((200, [{"id": 2}, {"id": 1}]))
+    assert store.list_feedback(20) == [{"id": 2}, {"id": 1}]
+    url = opener.requests[0]["url"]
+    assert url.startswith("https://demo.supabase.co/rest/v1/feedback?select=")
+    assert "order=created.desc" in url and url.endswith("limit=20")

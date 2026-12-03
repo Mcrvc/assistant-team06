@@ -378,3 +378,59 @@ def test_expired_follow_up_grades_main_once_and_drops_late_question(context, mon
     saved = service.get("owner", item["id"])
     assert saved["follow_up"]["status"] == "unavailable" and not saved["follow_up"]["question"]
     assert saved["answers"][0]["grading_status"] == "graded" and len(calls) == 1
+
+
+def test_retake_has_readable_name_and_is_never_blocked_by_name(context):
+    # Bug log: a retake must not ask for a name; its automatic name is readable.
+    service, client = context
+    first = complete(service, client, create(service))
+    auto_name = first["name"] + " (Attempt 2)"
+    # Another interview takes that exact name before the retake exists.
+    other = service.create("owner", CreateInterview(job_profile={"title": "Intern"}, name="Clash"))
+    state = client.get("/api/interviews/" + other["id"]).json()
+    taken = client.post(f"/api/interviews/{other['id']}/finalize", json={"revision": state["revision"], "name": auto_name})
+    assert taken.status_code == 200 and taken.json()["name"] == auto_name
+    child = service.retake("owner", first["id"], "name-1")
+    assert child["name"] == auto_name
+    # Finishing the retake with its automatic name still works (no name prompt to fix it).
+    final = complete(service, client, child)
+    assert final["status"] == "finalized" and final["name"] == auto_name
+    # A retake renamed by hand to a taken name is still checked.
+    third = service.retake("owner", first["id"], "name-2")
+    state = client.get("/api/interviews/" + third["id"]).json()
+    dup = client.post(f"/api/interviews/{third['id']}/finalize", json={"revision": state["revision"], "name": first["name"]})
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate_name"
+
+
+def test_overview_is_short_and_general_not_per_question():
+    # Bug log: JD alignment / strengths / areas / next steps repeated every question.
+    from assistant import coaching
+    long_feedback = "This answer lists tasks but never explains the decision, the trade-off or the result. " * 4
+    items = [{"question": f"Question {i}", "criteria": [f"Criterion {i % 2}"], "verdict": "Needs Improvement",
+              "score": 4, "feedback": long_feedback, "improvement_tip": f"Tip {i % 2}: add one measured result."}
+             for i in range(5)]
+    items.append({"question": "Q good", "criteria": ["Testing"], "verdict": "Good", "score": 8, "feedback": long_feedback})
+    report = coaching.fallback(items, {"title": "Intern"})
+    for key in ("strengths", "weaknesses", "practice_plan"):
+        assert 1 <= len(report[key]) <= coaching.MAX_OVERVIEW_ITEMS
+        assert all(len(v) <= coaching.MAX_OVERVIEW_CHARS + 1 and long_feedback.strip()[:40] not in v for v in report[key])
+    assert len(report["weaknesses"]) == 2  # grouped by criterion, not one line per question
+    assert report["jd_alignment"]["gaps"][0] == {"requirement": "Criterion 0", "gap_detail": "Q1, Q3, Q5"}
+    assert len(report["practice_plan"]) == 2  # duplicate tips removed
+
+
+def test_provider_overview_is_capped_even_if_model_writes_too_much():
+    import json
+    from assistant import coaching
+    items = [{"question": "Explain tests", "criteria": ["Verification"], "verdict": "Good", "score": 8, "feedback": "Verified outcome"}]
+    payload = coaching.fallback(items, {"title": "Intern"})
+    payload.pop("model")
+    payload.pop("used_fallback")
+    payload["strengths"] = ["word " * 80] * 6
+    payload["summary"] = "Long overview sentence. " * 60
+    payload["jd_alignment"]["met"] = [{"requirement": "Verification", "basis": "Q1: " + "detail " * 60}] * 5
+    result = coaching.generate(items, {"title": "Intern"}, lambda *a, **kw: SimpleNamespace(text=json.dumps(payload), model="m"))
+    assert not result["used_fallback"]
+    assert len(result["strengths"]) == 3 and all(len(v) <= coaching.MAX_OVERVIEW_CHARS + 1 for v in result["strengths"])
+    assert len(result["summary"]) <= 401
+    assert len(result["jd_alignment"]["met"]) == 3 and all(len(e["basis"]) <= 161 for e in result["jd_alignment"]["met"])

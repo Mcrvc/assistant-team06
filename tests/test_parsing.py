@@ -55,17 +55,20 @@ def _client(tmp_path) -> TestClient:
     return TestClient(app)
 
 
+CV_LINE = "Nguyen Van A - Backend Engineer since 2022, skills: Python and SQL"
+
+
 def test_extract_pdf_text_reads_valid_pdf():
-    pdf = _make_pdf_bytes("Nguyen Van A - Backend Engineer")
+    pdf = _make_pdf_bytes(CV_LINE)
     text, truncated = extract_pdf_text(pdf)
-    assert "Nguyen Van A - Backend Engineer" in text
+    assert CV_LINE in text
     assert truncated is False
 
 
 def test_extract_pdf_text_truncates_and_rejects_bad_inputs():
-    long_pdf = _make_pdf_bytes("A" * 100)
-    text, truncated = extract_pdf_text(long_pdf, max_chars=20)
-    assert len(text) == 20
+    long_pdf = _make_pdf_bytes(CV_LINE * 3)
+    text, truncated = extract_pdf_text(long_pdf, max_chars=60)
+    assert len(text) == 60
     assert truncated is True
 
     with pytest.raises(InterviewError) as exc_empty:
@@ -84,6 +87,32 @@ def test_extract_pdf_text_truncates_and_rejects_bad_inputs():
         extract_pdf_text(_make_pdf_bytes(""))
     assert exc_blank.value.status == 400
     assert exc_blank.value.code == "pdf_no_text"
+
+
+@pytest.mark.parametrize("junk", [
+    "asdkjfh qwpoeiru zxmcnvb lkjhgf poiuyt mnbvcx qwerty asdfgh zxcvbn",
+    "lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem",
+    "12345 67890 11111 22222 33333 44444 55555 66666 77777 88888 99999",
+    "x7#k2!pq @@ 9zz ## 0x1F &&& *** ~~~ ^^^ %%% $$$ 0101 1010",
+    "A" * 100,
+    "Mix the flour with two eggs and a cup of milk, then bake the cake for thirty minutes.",
+])
+def test_extract_pdf_text_rejects_junk_that_is_not_a_cv(junk):
+    with pytest.raises(InterviewError) as exc:
+        extract_pdf_text(_make_pdf_bytes(junk))
+    assert exc.value.status == 400
+    assert exc.value.code == "pdf_not_cv"
+
+
+@pytest.mark.parametrize("cv", [
+    "John Tran - Email: john@example.com - Backend Developer at ABC Corp",
+    "Tran Bao Anh - Student at HCMUS - Skills: Python, FastAPI - Projects: Yourin",
+    "Nguyen Van A - Kinh nghiem: thuc tap Backend - Hoc van: Dai hoc KHTN",
+    "Le Thi B - Phone +84 912 345 678 - Marketing intern",
+])
+def test_extract_pdf_text_accepts_short_real_cvs(cv):
+    text, _ = extract_pdf_text(_make_pdf_bytes(cv))
+    assert cv in text
 
 
 @pytest.mark.parametrize(
@@ -161,11 +190,11 @@ def test_parse_job_profile_fetches_url_and_returns_400_on_failure(monkeypatch):
 
 def test_parse_cv_pdf_endpoint_and_create_interview_parsing(monkeypatch, tmp_path):
     client = _client(tmp_path)
-    pdf = _make_pdf_bytes("Tran Bao Anh Python FastAPI")
+    pdf = _make_pdf_bytes("Tran Bao Anh Python FastAPI developer, 2024 internship")
     resp = client.post("/api/cv/parse-pdf", files={"file": ("cv.pdf", pdf, "application/pdf")})
     assert resp.status_code == 200
     body = resp.json()
-    assert "Tran Bao Anh Python FastAPI" in body["text"]
+    assert "Tran Bao Anh Python FastAPI developer, 2024 internship" in body["text"]
     assert body["truncated"] is False
 
     bad_resp = client.post("/api/cv/parse-pdf", files={"file": ("cv.pdf", b"not-a-pdf", "application/pdf")})
