@@ -2365,6 +2365,16 @@
   }
 
   if (page === "done-interview") {
+    // A retake already has its "<name> (Attempt N)" name, so do not ask again.
+    const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
+    const nameField = $("#interview-name")?.closest(".field");
+    if (isRetake(activeInterview()) && nameField) {
+      nameField.hidden = true;
+      const note = document.createElement("p");
+      note.className = "retake-name-note";
+      note.textContent = `Saved as "${activeInterview().name}". No new name needed for a retake.`;
+      nameField.after(note);
+    }
     $("#done-form").addEventListener("submit", async event => {
       event.preventDefault();
       let interview = activeInterview();
@@ -2390,9 +2400,10 @@
         return;
       }
 
-      const name = $("#interview-name").value.trim();
+      const retake = isRetake(interview);
+      const name = retake ? "" : $("#interview-name").value.trim();
       const targetName = (name || interview.name || "New Interview").slice(0, 200);
-      if (account.interviews.some(item =>
+      if (!retake && account.interviews.some(item =>
         item && item.id !== interview.id
         && String(item.name || "").trim().toLowerCase() === targetName.trim().toLowerCase()
       )) {

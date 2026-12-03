@@ -378,3 +378,25 @@ def test_expired_follow_up_grades_main_once_and_drops_late_question(context, mon
     saved = service.get("owner", item["id"])
     assert saved["follow_up"]["status"] == "unavailable" and not saved["follow_up"]["question"]
     assert saved["answers"][0]["grading_status"] == "graded" and len(calls) == 1
+
+
+def test_retake_has_readable_name_and_is_never_blocked_by_name(context):
+    # Bug log: a retake must not ask for a name; its automatic name is readable.
+    service, client = context
+    first = complete(service, client, create(service))
+    auto_name = first["name"] + " (Attempt 2)"
+    # Another interview takes that exact name before the retake exists.
+    other = service.create("owner", CreateInterview(job_profile={"title": "Intern"}, name="Clash"))
+    state = client.get("/api/interviews/" + other["id"]).json()
+    taken = client.post(f"/api/interviews/{other['id']}/finalize", json={"revision": state["revision"], "name": auto_name})
+    assert taken.status_code == 200 and taken.json()["name"] == auto_name
+    child = service.retake("owner", first["id"], "name-1")
+    assert child["name"] == auto_name
+    # Finishing the retake with its automatic name still works (no name prompt to fix it).
+    final = complete(service, client, child)
+    assert final["status"] == "finalized" and final["name"] == auto_name
+    # A retake renamed by hand to a taken name is still checked.
+    third = service.retake("owner", first["id"], "name-2")
+    state = client.get("/api/interviews/" + third["id"]).json()
+    dup = client.post(f"/api/interviews/{third['id']}/finalize", json={"revision": state["revision"], "name": first["name"]})
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate_name"
