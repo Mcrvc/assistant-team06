@@ -2519,7 +2519,7 @@
         actionLink.href = interview.finished
           ? "report.html"
           : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
-        actionLink.textContent = interview.finished ? "View report" : "Continue";
+        actionLink.textContent = interview.finished ? "View Report" : "Continue";
         actionLink.addEventListener("click", () => {
           account.activeId = interview.id;
           save();
@@ -3067,6 +3067,145 @@
         checkScroll();
       }
     }
+
+    const recentSection = $("#dashboard-recent");
+    const recentStats = $("#recent-stats");
+    const recentList = $("#recent-list");
+    const howSection = $("#how-it-works");
+
+    function dashboardQuestionTotal(interview) {
+      return Math.max(
+        Number.isInteger(interview.totalQuestions) ? interview.totalQuestions : 0,
+        Array.isArray(interview.questions) ? interview.questions.length : 0,
+        Array.isArray(interview.answers) ? interview.answers.length : 0,
+        3
+      );
+    }
+
+    function dashboardAnsweredCount(interview) {
+      const total = dashboardQuestionTotal(interview);
+      if (interview.finished) return total;
+      return Array.isArray(interview.answers)
+        ? interview.answers.filter(answer => typeof answer === "string" && answer.trim()).length
+        : 0;
+    }
+
+    function createRecentStat(label, value) {
+      const card = document.createElement("div");
+      card.className = "recent-stat";
+      const labelElement = document.createElement("span");
+      labelElement.textContent = label;
+      const valueElement = document.createElement("strong");
+      valueElement.textContent = value;
+      card.append(labelElement, valueElement);
+      return card;
+    }
+
+    function renderDashboardRecent() {
+      if (!recentSection || !recentStats || !recentList) return;
+      const interviews = (account.interviews || []).filter(item => item && item.sample !== true);
+
+      if (interviews.length === 0) {
+        recentSection.classList.add("is-hidden");
+        if (howSection) howSection.classList.remove("is-hidden");
+        return;
+      }
+
+      recentSection.classList.remove("is-hidden");
+      if (howSection) howSection.classList.add("is-hidden");
+
+      const finished = interviews.filter(interview => interview.finished).length;
+      recentStats.replaceChildren(
+        createRecentStat("Total interviews", interviews.length),
+        createRecentStat("Finished", finished),
+        createRecentStat("In progress", interviews.length - finished)
+      );
+
+      recentList.replaceChildren();
+      interviews.slice(0, 3).forEach(interview => {
+        const row = document.createElement("div");
+        row.className = "recent-item";
+
+        const main = document.createElement("div");
+        main.className = "recent-item-main";
+        const name = document.createElement("strong");
+        name.textContent = interview.name || "Interview";
+        const meta = document.createElement("small");
+        const jobTitle = interview.job && (interview.job.position || interview.job.title);
+        meta.textContent = [interview.date, jobTitle].filter(Boolean).join(" · ") || "Saved interview";
+        main.append(name, meta);
+
+        const progress = document.createElement("div");
+        progress.className = "recent-item-progress";
+        progress.textContent = `${Math.min(dashboardAnsweredCount(interview), dashboardQuestionTotal(interview))} / ${dashboardQuestionTotal(interview)} questions`;
+
+        const statusWrap = document.createElement("div");
+        statusWrap.className = "recent-item-status";
+        const status = document.createElement("span");
+        status.className = "status" + (interview.finished ? "" : " unfinished");
+        status.textContent = interview.finished ? "Finished" : "Unfinished";
+        statusWrap.append(status);
+
+        const actions = document.createElement("div");
+        actions.className = "recent-item-actions";
+        const actionLink = document.createElement("a");
+        actionLink.className = "btn btn-secondary btn-session-action";
+        actionLink.href = interview.finished
+          ? "report.html"
+          : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
+        actionLink.textContent = interview.finished ? "View Report" : "Continue";
+        actionLink.addEventListener("click", () => {
+          account.activeId = interview.id;
+          save();
+        });
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "btn btn-secondary btn-session-action btn-session-delete";
+        deleteBtn.textContent = "Delete";
+        deleteBtn.setAttribute("aria-label", `Delete ${interview.name || "interview"}`);
+        deleteBtn.addEventListener("click", async () => {
+          if (interview.server === true && interview.id) {
+            const result = await api.request(`/api/interviews/${encodeURIComponent(interview.id)}`, {
+              method: "DELETE",
+              loading: false
+            });
+            if (!result.ok && result.status !== 404) {
+              window.YourinErrors?.handleStatus?.(result.status, result.data);
+              return;
+            }
+          }
+          const index = account.interviews.findIndex(item => item.id === interview.id);
+          if (index >= 0) account.interviews.splice(index, 1);
+          if (account.activeId === interview.id) account.activeId = null;
+          save();
+          renderDashboardRecent();
+        });
+
+        actions.append(actionLink, deleteBtn);
+        row.append(main, progress, statusWrap, actions);
+        recentList.append(row);
+      });
+    }
+
+    async function syncDashboardRecent() {
+      try {
+        const result = await api.request("/api/interviews", { loading: false, notify: false });
+        if (!result.ok || !Array.isArray(result.data)) return;
+        const previousById = new Map((account.interviews || []).map(item => [item.id, item]));
+        account.interviews = result.data.map(view =>
+          serverInterviewFromView(view, previousById.get(view.id) || null)
+        );
+        if (account.activeId && !account.interviews.some(item => item.id === account.activeId)) {
+          account.activeId = null;
+        }
+        save();
+        renderDashboardRecent();
+      } catch (_) { /* Keep the cached recent list when the API is unavailable. */ }
+    }
+
+    renderDashboardRecent();
+    syncDashboardRecent();
   }
 
   // Preserve state between separate file:// documents in the same tab.
