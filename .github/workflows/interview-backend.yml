@@ -36,6 +36,6 @@ jobs:
       - run: python -m pytest -q
       - run: python -m pytest -q -m slow tests/test_supabase_interview_storage.py
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -q -m slow tests/test_interview_browser.py tests/test_follow_up_browser.py
+      - run: python -m pytest -q -m slow tests/test_interview_browser.py tests/test_follow_up_browser.py tests/test_coaching_browser.py
         env:
           YOURIN_TEST_BROWSER: chromium

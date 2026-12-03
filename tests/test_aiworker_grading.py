@@ -151,12 +151,12 @@ def test_generate_questions_falls_back_to_the_default_plan_when_the_planner_fail
     assert len(out["questions"]) == aiworker.DEFAULT_PLAN_NO_CV["total"]
 
 
-def test_grade_answer_with_evidence_returns_the_five_expected_keys(monkeypatch):
+def test_grade_answer_with_evidence_returns_grade_with_optional_tip(monkeypatch):
     monkeypatch.setattr(aiworker, "complete",
                         lambda m, **o: _completion(GOOD_PAYLOAD))
 
     grade = aiworker.grade_answer_with_evidence("Why rate limit?", ANSWER, RUBRIC)
-    assert set(grade) == {"score", "feedback", "evidence", "model", "used_fallback"}
+    assert set(grade) == {"score", "feedback", "evidence", "model", "used_fallback", "improvement_tip"}
     assert grade["score"] == 8.0
     assert grade["used_fallback"] is False
     assert grade["model"] == "test-model"

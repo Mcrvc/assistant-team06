@@ -308,7 +308,9 @@ def call_with_retry(
         delay = delay_s
     last_error: BaseException | None = None
 
+    from assistant.research_budget import bounded_timeout
     for attempt in range(1, tries + 2):
+        bounded_timeout(120)
         try:
             return fn()
         except AiConfigError:
@@ -319,7 +321,7 @@ def call_with_retry(
                 break
             _log(f"{label} failed ({type(exc).__name__}: {exc}); "
                  f"retry {attempt}/{tries} in {delay:g}s")
-            time.sleep(delay)
+            time.sleep(bounded_timeout(delay))
         except Exception as exc:  # noqa: BLE001 - re-raise non-retryable faults
             raise exc
 
@@ -343,6 +345,8 @@ def _http_json(
         headers={**headers, "Content-Type": "application/json", "Accept": "application/json"},
         method=method,
     )
+    from assistant.research_budget import bounded_timeout
+    timeout_s = bounded_timeout(timeout_s)
     try:
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
@@ -557,6 +561,8 @@ def _fetch(cfg: ServiceConfig, url: str, timeout_s: float) -> ContextChunk:
         },
         method="GET",
     )
+    from assistant.research_budget import bounded_timeout
+    timeout_s = bounded_timeout(timeout_s)
     try:
         with urllib.request.urlopen(request, timeout=timeout_s) as response:
             content_type = response.headers.get("Content-Type", "")

@@ -1,0 +1,98 @@
+"""Coaching, grouped retakes and skipping against the real localhost app."""
+import re
+import pytest
+from test_interview_browser import website, browser_page, start_interview, ANSWERS
+
+pytestmark = pytest.mark.slow
+
+
+def finish(page, name):
+    page.wait_for_url("**/done-interview.html")
+    page.locator("#interview-name").fill(name)
+    page.locator('#done-form button[type="submit"]').click()
+    page.wait_for_url("**/report.html")
+
+
+def test_coaching_retake_and_grouped_history(browser_page, website):
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    page.locator("#skip-question-btn").click()
+    expect(page.locator("#question-badge")).to_have_text("2 of 3")
+    for index in (1, 2):
+        page.locator("#answer").fill("I ran tests.")
+        page.locator("#next-question-btn").click()
+        if index == 1: expect(page.locator("#question-badge")).to_have_text("3 of 3")
+    finish(page, "Coaching first attempt")
+    expect(page.locator("#coaching-report")).to_contain_text("Next Practice Steps")
+    expect(page.locator("#report-cards > article").first).to_contain_text("Skipped")
+    expect(page.get_by_role("heading", name="How to improve")).to_have_count(2)
+    expect(page.locator("#report-content")).not_to_contain_text(re.compile(r"\d+(?:\.\d+)?/10"))
+    page.goto(website + "/storage.html")
+    page.get_by_role("button", name="Retake", exact=True).click()
+    page.wait_for_url("**/interview.html?id=*")
+    expect(page.locator("#answer")).to_have_value("")
+    second_id = page.url.split("?id=")[1]
+    draft = "I verified the change with automated regression tests and measured the before and after outcomes. " * 3
+    page.locator("#answer").fill(draft)
+    page.locator('.site-header a[data-nav="storage"]').click()
+    page.get_by_role("button", name="Save and leave", exact=True).click()
+    page.wait_for_url("**/storage.html")
+    group = page.locator("details.interview-attempt-group")
+    expect(group).to_have_count(1)
+    expect(group.locator("summary")).to_contain_text("2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2", "Attempt 1"])
+    page.get_by_role("link", name="Continue", exact=True).click()
+    page.wait_for_url("**/interview.html?id=" + second_id)
+    expect(page.locator("#answer")).to_have_value(draft)
+    for index in range(3):
+        page.locator("#answer").fill(draft)
+        page.locator("#next-question-btn").click()
+        if index < 2: expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, "Coaching second attempt")
+    expect(page.locator("#coaching-report")).to_contain_text("Progress vs. Previous Attempt (Attempt 1)")
+    expect(page.locator(".previous-attempt")).to_have_count(3)
+
+
+def test_skip_all_without_any_text(browser_page, website, monkeypatch):
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    for index in range(3):
+        page.locator("#skip-question-btn").click()
+        if index < 2: expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, "All skipped")
+    expect(page.locator("#report-cards .feedback-eval-badge")).to_have_text(["Skipped"] * 3)
+    expect(page.locator("#coaching-report")).to_contain_text("Not assessed:")
+
+
+def test_skip_follow_up_without_text(browser_page, website, monkeypatch):
+    from assistant import interview_follow_up
+    monkeypatch.setattr(interview_follow_up, "generate", lambda *args: {"quote": "tests", "question": "How did you verify those tests?"})
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    page.locator("#answer").fill("I ran tests.")
+    page.locator("#next-question-btn").click()
+    expect(page.locator("#question-badge")).to_have_text("1 of 3 - Follow-up")
+    expect(page.locator("#answer")).to_have_value("")
+    page.locator("#skip-question-btn").click()
+    expect(page.locator("#question-badge")).to_have_text("2 of 3")
+    state = page.request.get(website + "/api/interviews/" + page.url.split("?id=")[1],
+                             headers={"Authorization": "Bearer playtest-token"}).json()
+    assert state["follow_up"]["status"] == "skipped"
+    assert state["answers"][0]["text"] == "I ran tests."
+
+
+def test_loading_tips_rotate_without_network_requests(browser_page, website):
+    page, expect = browser_page
+    page.goto(website + "/sign-in.html")
+    expect(page.locator("#username")).to_be_editable()
+    page.clock.install()
+    page.evaluate("YourinUI.loading.show({title: 'Creating your interview', coldStartAfter: null})")
+    tip = page.locator(".loading-tip")
+    expect(tip).to_be_hidden()
+    page.clock.run_for(1100)
+    expect(tip).to_be_visible()
+    first = tip.inner_text()
+    page.clock.run_for(5000)
+    assert tip.inner_text() != first
+    page.evaluate("YourinUI.loading.hide()")
+    expect(page.locator(".loading-overlay")).to_be_hidden()

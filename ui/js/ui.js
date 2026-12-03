@@ -117,7 +117,7 @@
 
   function clearTimers() {
     if (!current) return;
-    ["stepTimer", "coldTimer", "elapsedTimer", "hideTimer"].forEach(key => {
+    ["stepTimer", "coldTimer", "elapsedTimer", "hideTimer", "tipTimer", "tipDelay"].forEach(key => {
       if (current[key]) {
         clearTimeout(current[key]);
         clearInterval(current[key]);
@@ -172,6 +172,24 @@
 
     if (typeof opts.coldStartAfter === "number" && opts.coldStartAfter >= 0) {
       current.coldTimer = setTimeout(markColdStart, opts.coldStartAfter);
+    }
+
+    let tip = overlay.querySelector(".loading-tip");
+    if (!tip) {
+      tip = document.createElement("p");
+      tip.className = "loading-tip";
+      els.card.append(tip);
+    }
+    tip.hidden = true;
+    const tips = window.INTERVIEW_TIPS || [];
+    if (tips.length && /interview|report|grad/i.test(opts.title)) {
+      let index = 0;
+      const rotate = () => { tip.textContent = "Interview tip: " + tips[index++ % tips.length]; tip.hidden = false; };
+      current.tipDelay = setTimeout(() => {
+        if (!current) return;
+        rotate();
+        current.tipTimer = setInterval(rotate, 5000);
+      }, 1000);
     }
 
     if (opts.hideAfter > 0) {

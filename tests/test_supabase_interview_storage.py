@@ -412,3 +412,24 @@ def test_rpc_preserves_follow_up_and_report(rpc_repository, monkeypatch):
         assert conn.execute(text('SELECT answer_text FROM answers WHERE question_id = '
                                  '(SELECT question_id FROM session_questions ORDER BY display_order LIMIT 1)')).scalar_one() == "I improved load times by 40%."
         assert conn.execute(text('SELECT evidence_quoted FROM grades')).scalar_one() == "Ten requests before and after."
+
+
+@pytest.mark.slow
+def test_rpc_preserves_retake_metadata_skips_and_coaching(rpc_repository):
+    from assistant.interview_schemas import VersionedRequest, InterviewView
+    from assistant.interviews import public_view
+    repo, engine = rpc_repository
+    service, item = create(repo)
+    for index in range(3):
+        item = service.skip_answer(OWNER, item["id"], index, VersionedRequest(revision=item["revision"]))
+    first = service.finalize(OWNER, item["id"], FinalizeInterview(revision=item["revision"]))
+    child = service.retake(OWNER, item["id"], "rpc-retake")
+    assert service.retake(OWNER, item["id"], "rpc-retake") == child
+    restored = repo.get(child["id"], OWNER)
+    assert InterviewView.model_validate(public_view(restored)).attempt_number == 2
+    assert restored["questions"] == first["questions"]
+    assert restored["root_interview_id"] == first["id"]
+    assert repo.get(first["id"], OWNER)["report"]["unassessed_note"]
+    assert len(repo.list_for_owner(OWNER)) == 2
+    service.delete(OWNER, child["id"])
+    assert len(repo.list_for_owner(OWNER)) == 1

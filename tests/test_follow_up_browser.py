@@ -329,7 +329,7 @@ def test_lost_follow_up_response_retries_without_duplicate_grading(browser_page,
     page.unroute("**/follow-up/answer")
     page.locator("#next-question-btn").click()
     expect(page.locator("#question-badge")).to_have_text("2 of 3")
-    assert len(calls) == 2  # One original grade, one combined grade, no replay grade.
+    assert len(calls) == 1  # Only the combined grade; no initial or replay grade.
 
 
 def test_other_tab_invalidating_follow_up_cannot_replace_main_answer(browser_page, website, monkeypatch):

@@ -88,7 +88,7 @@ def test_finalize_stores_one_overall_comment_next_to_the_report(tmp_path):
         service = InterviewService(repo)
         item = finalized(service)
         report = item["report"]
-        assert report["overall_comment"] and report["summary_model"] == "local-mock"
+        assert report["overall_comment"] and report["summary_model"] == "rule-coaching"
         assert report["used_fallback"] is True
         assert ANSWER not in report["overall_comment"]
         InterviewView.model_validate(public_view(item))
@@ -114,7 +114,7 @@ def test_finalize_keeps_scoring_when_every_summary_provider_fails(tmp_path):
         service = InterviewService(repo, NoSummary())
         item = finalized(service)
         assert item["report"]["overall_comment"] and item["report"]["overall_score"] is not None
-        assert item["report"]["summary_model"] == "local-mock"
+        assert item["report"]["summary_model"] == "rule-coaching"
     finally:
         repo.close()
 
