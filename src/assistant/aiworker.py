@@ -211,7 +211,7 @@ def _usable_cv_text(cv: dict[str, Any]) -> str:
 # ==========================================================================
 # 3. Stage A - subagent: what do we still need to know?
 # ==========================================================================
-PLANNER_SYSTEM = (
+RESEARCH_PLANNER_SYSTEM = (
     "You are the research planner for an interview preparation tool.\n"
     "You are given a candidate CV and a Job Profile.\n"
     "Decide what facts are worth researching before writing mock interview "
@@ -232,7 +232,7 @@ def plan_research(job_profile: dict[str, Any], cv: dict[str, Any]) -> list[str]:
         "\n\nCV:\n" + _cv_prompt_text(cv) + "\n\nWhat should be researched?"
     )
     completion = complete(
-        [{"role": "system", "content": PLANNER_SYSTEM},
+        [{"role": "system", "content": RESEARCH_PLANNER_SYSTEM},
          {"role": "user", "content": prompt}],
         max_tokens=512,
         temperature=0.3,
@@ -278,7 +278,13 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-def do_research(
+def do_research(topic: str, queries: list[str], callback=None):
+    from assistant.research_budget import window
+    with window():
+        return _do_research(topic, queries, callback)
+
+
+def _do_research(
     topic: str, queries: list[str], callback=None
 ) -> tuple[list[ContextChunk], str]:
     """Run the retrieval loop.
@@ -287,6 +293,7 @@ def do_research(
     plus the model's own final summary when it produced one (otherwise a
     compression of the passages).
     """
+    from assistant.research_budget import ResearchBudgetExpired, remaining, bounded_timeout
     report = callback or (lambda _msg: None)
     chunks: list[ContextChunk] = []
     sources: set[str] = set()
@@ -305,8 +312,9 @@ def do_research(
 
     for step in range(1, max_steps + 1):
         try:
+            bounded_timeout(120)
             completion = complete(messages, max_tokens=4096, temperature=0.3)
-        except AiError as exc:
+        except (AiError, ResearchBudgetExpired) as exc:
             # Retries already happened inside complete(); stop the loop.
             print(f"[research] stopping early: {exc}", file=sys.stderr)
             break
@@ -322,7 +330,11 @@ def do_research(
                 messages.append({"role": "user",
                                  "content": "SEARCH needs a query. Try again."})
                 continue
-            results = search_web(query, purpose=topic[:2000])
+            try:
+                bounded_timeout(120)
+                results = search_web(query, purpose=topic[:2000])
+            except ResearchBudgetExpired:
+                break
             tool_calls += 1
             for chunk in results:
                 if chunk.source and chunk.source not in sources:
@@ -351,8 +363,9 @@ def do_research(
                 continue
             seen.add(url)
             try:
+                bounded_timeout(120)
                 chunk = fetch_page(url)
-            except AiError as exc:
+            except (AiError, ResearchBudgetExpired) as exc:
                 messages.append({"role": "user",
                                  "content": f"That fetch failed: {exc}. Use another source."})
                 continue
@@ -383,7 +396,11 @@ def do_research(
             })
 
     if not summary:
-        summary = _summarise_chunks(chunks)
+        if remaining() is not None and remaining() <= 0:
+            summary = "\n".join(c.text[:1000] for c in chunks)
+        else:
+            try: summary = _summarise_chunks(chunks)
+            except ResearchBudgetExpired: summary = "\n".join(c.text[:1000] for c in chunks)
     return chunks, summary
 
 
@@ -1086,9 +1103,17 @@ def generate_questions(job_profile: dict[str, Any], cv: dict[str, Any],
     never triggers a second research pass.
     """
     notes = notes or ""
+    research_seconds, research_truncated = 0.0, False
     if not notes.strip() and not sources:
-        researched_notes, researched_sources = _research_for_questions(
-            job_profile, cv)
+        from assistant.research_budget import window, remaining, ResearchBudgetExpired
+        started = time.monotonic()
+        with window():
+            try:
+                researched_notes, researched_sources = _research_for_questions(job_profile, cv)
+            except ResearchBudgetExpired:
+                researched_notes, researched_sources = "", []
+            research_truncated = remaining() <= 0
+        research_seconds = round(time.monotonic() - started, 3)
         if researched_notes:
             notes, sources = researched_notes, researched_sources
 
@@ -1138,7 +1163,7 @@ def generate_questions(job_profile: dict[str, Any], cv: dict[str, Any],
         raise ValueError(
             f"only {len(questions)} usable questions, expected at least {MIN_QUESTIONS}")
     return {"source": "nvidia", "questions": questions, "research_notes": notes,
-            "sources": sources}
+            "sources": sources, "research_seconds": research_seconds, "research_truncated": research_truncated}
 
 
 # ==========================================================================
@@ -1179,6 +1204,7 @@ EVIDENCE_SYSTEM = (
     "it the answer is \"Needs Improvement.\". Do not round every solid "
     "answer up to 9: a correct, specific answer is 7-8.5, and only a "
     "measured outcome earns 9 or more.\n\n"
+    "For a score below 6 also return improvement_tip: 1-2 actionable English suggestions tied to the missing rubric criteria and this answer. Do not invent facts or example achievements.\n"
     "Feedback rules:\n"
     "- 2 to 4 sentences in ENGLISH that reference the rubric criteria by "
     "name.\n"
@@ -1315,8 +1341,8 @@ def _validate_grade_payload(payload: dict[str, Any], answer: str,
 
 def _grade_turn(messages: list[dict[str, Any]], answer: str, question: str,
                 rubric: dict[str, Any],
-                *, timeout_s: float | None) -> tuple[float, str, list[str], str]:
-    """One grader call plus validation. Returns ``(score, feedback, quotes, model)``.
+                *, timeout_s: float | None) -> tuple[float, str, list[str], str, str | None]:
+    """One grader call plus validation. Returns ``(score, feedback, quotes, model, improvement_tip)``.
 
     A reply that is not a JSON object at all is surfaced as ``bad_json`` so
     the caller can run the same one-shot repair instead of letting a
@@ -1345,7 +1371,15 @@ def _grade_turn(messages: list[dict[str, Any]], answer: str, question: str,
     except EvidenceRejected as exc:
         exc.raw_reply = completion.text  # repair echo only, never logged
         raise
-    return score, feedback, quotes, completion.model
+    tip = payload.get("improvement_tip")
+    if score < GOOD_THRESHOLD:
+        from assistant.coaching import tip_for, clean
+        if not isinstance(tip, str) or not tip.strip() or any(q not in answer for q in _quoted_spans(tip)):
+            tip = tip_for({"rubric": rubric})
+        tip = clean(tip)
+    else:
+        tip = None
+    return score, feedback, quotes, completion.model, tip
 
 
 def _repair_instruction(fault: BaseException) -> str:
@@ -1404,7 +1438,7 @@ def grade_answer_with_evidence(question: str, answer: str, rubric: dict[str, Any
     fault: EvidenceRejected | None = None
     for turn in range(GRADE_REPAIR_TURNS + 1):
         try:
-            score, feedback, quotes, model = _grade_turn(
+            score, feedback, quotes, model, improvement_tip = _grade_turn(
                 messages, answer, question, rubric, timeout_s=timeout_s)
             break
         except EvidenceRejected as exc:
@@ -1423,6 +1457,7 @@ def grade_answer_with_evidence(question: str, answer: str, rubric: dict[str, Any
 
     return {
         "score": score,
+        "improvement_tip": improvement_tip,
         "feedback": feedback,
         "evidence": quotes,
         "model": model,
@@ -1589,6 +1624,8 @@ def _rule_based_summary(items: list[dict[str, Any]]) -> str:
 
 
 def summarize_interview(items: list[dict[str, Any]], *,
+                        job_profile: dict | None = None,
+                        previous_items: list[dict] | None = None,
                         timeout_s: float | None = None) -> dict[str, Any]:
     """Summarize one finished interview into {"summary", "model", "used_fallback"} (HM4).
 
@@ -1601,6 +1638,9 @@ def summarize_interview(items: list[dict[str, Any]], *,
     text above, so a report is always producible; that path reports
     ``model="rule-fallback"`` with ``used_fallback=True``.
     """
+    if job_profile is not None:
+        from assistant.coaching import generate
+        return generate(items, job_profile, complete, timeout_s, previous_items)
     if not isinstance(items, list) or not items:
         raise ValueError("items must be a non-empty list of graded answers")
 

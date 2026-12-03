@@ -73,6 +73,8 @@ class Question(Contract):
 
 
 class Generation(Contract):
+    research_seconds: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    research_truncated: bool = False
     # The planner schedules 6-12 questions from the CV/Job Profile/research
     # (15 is the hard maximum); the schema accepts 1-15 so a thin profile
     # still validates instead of falling back to the mock provider.
@@ -82,6 +84,7 @@ class Generation(Contract):
 
 
 class Grade(Contract):
+    improvement_tip: str | None = Field(default=None, max_length=2000)
     score: float = Field(ge=0, le=10, allow_inf_nan=False)
     feedback: str = Field(min_length=1, max_length=8000)
     evidence: list[Annotated[str, Field(min_length=1, max_length=2000)]] = Field(min_length=1, max_length=6)
@@ -122,6 +125,7 @@ class StartFollowUp(VersionedRequest):
 
 class FollowUpAction(VersionedRequest):
     request_id: str = Field(min_length=1, max_length=200)
+    only_if_generating: bool = False
 
 
 class FollowUpAnswer(FollowUpAction):
@@ -152,14 +156,17 @@ class FollowUp(Contract):
 
 
 class AnswerState(Contract):
+    grading_retry_revision: int | None = None
     text: AnswerText
-    grading_status: Literal["unanswered", "draft", "pending", "graded", "rejected"]
+    grading_status: Literal["unanswered", "draft", "pending", "graded", "rejected", "skipped"]
+    grading_started_at: str | None = None
     grading_id: str | None = None
     grade: Grade | None = None
     error_code: str | None = None
 
 
 class Progress(Contract):
+    skipped: int = 0
     total: int
     answered: int
     graded: int
@@ -167,7 +174,56 @@ class Progress(Contract):
     rejected: int
 
 
+class PreviousAttempt(Contract):
+    label: str
+    feedback_summary: str
+
+
+class JDMet(Contract):
+    requirement: str
+    basis: str
+
+
+class JDGap(Contract):
+    requirement: str
+    gap_detail: str
+
+
+class JDAlignment(Contract):
+    met: list[JDMet] = Field(default_factory=list, max_length=30)
+    gaps: list[JDGap] = Field(default_factory=list, max_length=30)
+
+
+class CoachingComparison(Contract):
+    summary: str = Field(min_length=1, max_length=4000)
+    improved_areas: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=30)
+    remaining_gaps: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=30)
+
+
+class CoachingSummary(Contract):
+    summary: str = Field(min_length=1, max_length=4000)
+    jd_alignment: JDAlignment
+    strengths: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=30)
+    weaknesses: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=30)
+    practice_plan: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list, max_length=30)
+    unassessed_note: str | None = Field(default=None, max_length=4000)
+    comparison: CoachingComparison | None = None
+    model: str
+    used_fallback: bool
+
+
+class RetakeComparison(CoachingComparison):
+    compared_to_interview_id: str
+    compared_to_attempt: int
+
+
+class RetakeRequest(Contract):
+    request_id: str = Field(min_length=1, max_length=200)
+
+
 class ReportItem(Contract):
+    improvement_tip: str | None = Field(default=None, max_length=2000)
+    previous_attempt: PreviousAttempt | None = None
     includes_follow_up: bool = False
     question_index: int
     question: Question
@@ -175,12 +231,18 @@ class ReportItem(Contract):
     score: float | None = None
     feedback: str
     evidence: list[str]
-    label: Literal["Good", "Needs Improvement", "Rejected", "Unanswered"]
+    label: Literal["Good", "Needs Improvement", "Rejected", "Unanswered", "Skipped"]
     model: str
     used_fallback: bool
 
 
 class Report(Contract):
+    jd_alignment: JDAlignment | None = None
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    practice_plan: list[str] = Field(default_factory=list)
+    unassessed_note: str | None = None
+    retake_comparison: RetakeComparison | None = None
     follow_ups: list[FollowUp] = Field(default_factory=list)
     follow_up: FollowUp | None = None
     overall_score: float | None = None
@@ -195,6 +257,11 @@ class Report(Contract):
 
 
 class InterviewView(Contract):
+    root_interview_id: str | None = None
+    parent_interview_id: str | None = None
+    attempt_number: int = 1
+    next_attempt_number: int = 2
+    retake_request_id: str | None = None
     follow_ups: list[FollowUp] = Field(default_factory=list)
     follow_up: FollowUp | None = None
     id: str
@@ -202,7 +269,7 @@ class InterviewView(Contract):
     job_profile: JobProfile
     cv: str | None
     questions: list[Question]
-    question_generation: dict[str, str | bool]
+    question_generation: dict[str, str | bool | float | int]
     answers: list[AnswerState]
     current_question: int
     status: Literal["in_progress", "interrupted", "finalized"]
@@ -220,4 +287,4 @@ class CreatedInterview(Contract):
     total_questions: int
     current_question: int
     question: Question
-    question_generation: dict[str, str | bool]
+    question_generation: dict[str, str | bool | float | int]

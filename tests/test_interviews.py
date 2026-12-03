@@ -45,8 +45,8 @@ def test_create_snapshots_job_cv_questions_criteria_and_source(service):
     assert all(q["source_type"] == "open" and q["criteria"] for q in item["questions"])
     assert item["job_profile"]["title"] == "Backend intern"
     assert item["cv"] == "I study Python."
-    assert item["question_generation"] == {"model": "local-mock", "used_fallback": True}
-    assert progress(item) == {"total": 3, "answered": 0, "graded": 0, "pending": 0, "rejected": 0}
+    assert item["question_generation"] == {"model": "local-mock", "used_fallback": True, "research_seconds": 0.0, "research_truncated": False}
+    assert progress(item) == {"total": 3, "answered": 0, "graded": 0, "pending": 0, "rejected": 0, "skipped": 0}
     InterviewView.model_validate(public_view(item))
 
 

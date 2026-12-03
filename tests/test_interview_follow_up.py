@@ -288,8 +288,6 @@ def test_two_question_budget_and_required_answer(setup):
             assert error.value.code == "follow_up_required"
             with pytest.raises(InterviewError):
                 service.submit_answer("owner", item["id"], index + 1, SubmitAnswer(revision=current["revision"], text=ANSWER))
-            with pytest.raises(InterviewError):
-                service.finish_follow_up("owner", item["id"], FollowUpAction(revision=current["revision"], request_id=follow["request_id"]), skip=True)
             current, grade_job = service.finish_follow_up("owner", item["id"], FollowUpAnswer(revision=current["revision"], request_id=follow["request_id"], text="Ten measurements before and after."))
             service.grade_answer("owner", item["id"], index, grade_job)
         else:

@@ -14,6 +14,8 @@
 
   const DEFAULT_TTS_VOICE = "en-US-AnaNeural";
   const TTS_TIMEOUT_MS = 8000;
+  const TTS_COOLDOWN_MS = 60000;
+  let ttsCooldownUntil = 0;
 
   function resolveTtsEndpoint(params) {
     const base =
@@ -127,15 +129,19 @@
     stopSpeaking();
     const token = speakToken;
 
-    if (!audioTtsSupported()) {
+    if (!audioTtsSupported() || (Date.now() < ttsCooldownUntil && speechSynthesisSupported())) {
       return speakWithSpeechSynthesis(clean, callbacks, token);
     }
 
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     currentAbort = controller;
-    const timeoutId = controller
-      ? setTimeout(() => controller.abort(), TTS_TIMEOUT_MS)
-      : null;
+    let timeoutId;
+    const deadline = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller?.abort();
+        reject(new Error("TTS download timed out"));
+      }, TTS_TIMEOUT_MS);
+    });
 
     const params = new URLSearchParams({
       text: clean.slice(0, 2000),
@@ -143,12 +149,16 @@
       rate: callbacks.rate || "+0%",
     });
 
-    fetch(resolveTtsEndpoint(params), controller ? { signal: controller.signal } : {})
-      .then((res) => {
-        if (timeoutId) clearTimeout(timeoutId);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.blob();
-      })
+    const download = async () => {
+      const res = await fetch(resolveTtsEndpoint(params), controller ? { signal: controller.signal } : {});
+      if (!res.ok) {
+        if (token === speakToken && [502, 503].includes(res.status)) ttsCooldownUntil = Date.now() + TTS_COOLDOWN_MS;
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return await res.blob();
+    };
+    Promise.race([download(), deadline])
+      .finally(() => clearTimeout(timeoutId))
       .then((blob) => {
         if (token !== speakToken) return;
         currentAbort = null;

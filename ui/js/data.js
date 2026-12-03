@@ -28,3 +28,21 @@ window.POC_DATA = {
     "Were the interview questions appropriate for your targeted job profile and experience level?"
   ]
 };
+
+window.INTERVIEW_TIPS = [
+  "Use Situation, Task, Action and Result to keep an example focused.",
+  "Explain your personal contribution separately from the team's work.",
+  "Give measurements only when you can explain how you obtained them.",
+  "Describe why you chose an approach and which alternatives you considered.",
+  "Explain how you verified that your change worked.",
+  "A concise, specific example is more useful than a long general answer.",
+  "If you do not know, explain what you would check first.",
+  "Read the role requirements and connect your example to the relevant skill.",
+  "Describe one trade-off rather than claiming your solution had no drawbacks.",
+  "Explain what you learned and what you would do differently next time.",
+  "Clarify an unfamiliar term before answering a question about it.",
+  "Distinguish an observed outcome from a result you only expected.",
+  "Mention how you collaborated and handled disagreements constructively.",
+  "Prepare questions about the team's goals and how success is measured.",
+  "Use a retake to practise the same criteria with a clearer example."
+];

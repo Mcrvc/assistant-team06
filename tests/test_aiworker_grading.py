@@ -99,6 +99,8 @@ def _router_fake(monkeypatch, seen=None, plan_total=4, fail_slots=False,
     state = {"slots": 0}
 
     def fake_complete(messages, **options):
+        if messages[0]["content"] == aiworker.RESEARCH_PLANNER_SYSTEM:
+            return Completion(text="READY: Offline test needs no research.", model="test-model")
         if seen is not None:
             seen.update(options)
         if messages[0]["content"] == aiworker.PLANNER_SYSTEM:
@@ -110,6 +112,22 @@ def _router_fake(monkeypatch, seen=None, plan_total=4, fail_slots=False,
 
     monkeypatch.setattr(aiworker, "complete", fake_complete)
     return state
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ("RESEARCH: Python API testing, database transactions", ["Python API testing", "database transactions"]),
+    ("READY: No external research needed", []),
+])
+def test_research_planner_has_its_own_prompt(monkeypatch, reply, expected):
+    assert aiworker.RESEARCH_PLANNER_SYSTEM != aiworker.PLANNER_SYSTEM
+    seen = []
+    def complete(messages, **options):
+        seen.append(messages)
+        return Completion(text=reply, model="test-model")
+    monkeypatch.setattr(aiworker, "complete", complete)
+    assert aiworker.plan_research({"title": "Python developer"}, {}) == expected
+    assert seen[0][0]["content"] == aiworker.RESEARCH_PLANNER_SYSTEM
+    assert "RESEARCH:" in seen[0][0]["content"] and "READY:" in seen[0][0]["content"]
 
 
 def test_generate_questions_accepts_and_forwards_timeout(monkeypatch):
@@ -151,12 +169,12 @@ def test_generate_questions_falls_back_to_the_default_plan_when_the_planner_fail
     assert len(out["questions"]) == aiworker.DEFAULT_PLAN_NO_CV["total"]
 
 
-def test_grade_answer_with_evidence_returns_the_five_expected_keys(monkeypatch):
+def test_grade_answer_with_evidence_returns_grade_with_optional_tip(monkeypatch):
     monkeypatch.setattr(aiworker, "complete",
                         lambda m, **o: _completion(GOOD_PAYLOAD))
 
     grade = aiworker.grade_answer_with_evidence("Why rate limit?", ANSWER, RUBRIC)
-    assert set(grade) == {"score", "feedback", "evidence", "model", "used_fallback"}
+    assert set(grade) == {"score", "feedback", "evidence", "model", "used_fallback", "improvement_tip"}
     assert grade["score"] == 8.0
     assert grade["used_fallback"] is False
     assert grade["model"] == "test-model"
