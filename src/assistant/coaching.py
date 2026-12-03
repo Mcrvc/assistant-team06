@@ -38,26 +38,51 @@ def summary_input(items, job_profile=None):
     return {"job_profile": profile, "items": rows}
 
 
+# Bug log: the overall report repeated every question's feedback. Keep the
+# overview short and general; per-question detail stays on each report card.
+MAX_OVERVIEW_ITEMS = 3
+MAX_OVERVIEW_CHARS = 220
+
+
+def short(text, limit=MAX_OVERVIEW_CHARS):
+    """Clip at a word boundary so overview lines stay one or two sentences."""
+    value = " ".join(str(text or "").split())
+    if len(value) <= limit:
+        return value
+    cut = value[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return cut + "…"
+
+
+def _grouped(rows):
+    """criterion -> question tags, in first-seen order (one entry per criterion)."""
+    groups = {}
+    for row in rows:
+        criterion = (row["criteria"] or [row["question"]])[0]
+        groups.setdefault(criterion, []).append(row["question_id"])
+    return list(groups.items())[:MAX_OVERVIEW_ITEMS]
+
+
 def fallback(items, job_profile=None):
     payload = summary_input(items, job_profile)
     result = {"summary": "Review the demonstrated criteria and practice the specific gaps below. This assessment covers only the interview questions, not every requirement of the role.",
               "jd_alignment": {"met": [], "gaps": []}, "strengths": [], "weaknesses": [],
               "practice_plan": [], "unassessed_note": None,
               "model": "rule-coaching", "used_fallback": True}
-    missing = []
-    for row in payload["items"]:
-        tag, label = row["question_id"], row["verdict"]
-        if label not in ("Good", "Needs Improvement"):
-            missing.append(f"{tag}: {label or 'Unanswered'}")
-            continue
-        criteria = row["criteria"] or [row["question"]]
-        if label == "Good":
-            result["strengths"].append(f"{tag}: {row['feedback']}")
-            result["jd_alignment"]["met"].append({"requirement": criteria[0], "basis": tag + ": " + row["feedback"]})
-        else:
-            result["weaknesses"].append(f"{tag}: {row['feedback']}")
-            result["jd_alignment"]["gaps"].append({"requirement": criteria[0], "gap_detail": tag + ": " + row["feedback"]})
-            result["practice_plan"].append(f"{tag}: {row['improvement_tip'] or tip_for({'criteria': criteria})}")
+    good = [r for r in payload["items"] if r["verdict"] == "Good"]
+    weak = [r for r in payload["items"] if r["verdict"] == "Needs Improvement"]
+    missing = [f"{r['question_id']}: {r['verdict'] or 'Unanswered'}" for r in payload["items"]
+               if r["verdict"] not in ("Good", "Needs Improvement")]
+    for criterion, tags in _grouped(good):
+        result["strengths"].append(short(f"Strong on: {criterion} ({', '.join(tags)})."))
+        result["jd_alignment"]["met"].append({"requirement": criterion, "basis": ", ".join(tags)})
+    for criterion, tags in _grouped(weak):
+        result["weaknesses"].append(short(f"Needs a clearer example: {criterion} ({', '.join(tags)})."))
+        result["jd_alignment"]["gaps"].append({"requirement": criterion, "gap_detail": ", ".join(tags)})
+    for row in weak:
+        tip = short(row["improvement_tip"] or tip_for({"criteria": row["criteria"] or [row["question"]]}))
+        if tip not in result["practice_plan"]:
+            result["practice_plan"].append(tip)
+    result["practice_plan"] = result["practice_plan"][:MAX_OVERVIEW_ITEMS]
     if not result["practice_plan"]:
         result["practice_plan"] = ["Practise a fresh example for each assessed criterion, explaining your action, reasoning and verification."]
     if missing:
@@ -83,6 +108,11 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
                 "Each requirement MUST copy a criterion or question exactly; basis MUST cite its Q number. "
                 "Only Good questions can be met; only Needs Improvement questions can be gaps. "
                 "Advice must be actionable and connected to the supplied feedback, not generic praise. "
+                "This is the OVERALL report for the whole interview; each question already has its own feedback. "
+                "Keep it short and general: summary at most 2 sentences; strengths, weaknesses and practice_plan "
+                "at most 3 items each, one sentence (max 25 words) per item, describing themes across answers. "
+                "Do not write one item per question and do not repeat per-question feedback. "
+                "jd_alignment: at most 3 met and 3 gaps; basis/gap_detail is a short phrase citing Q numbers. "
                 "If previous_assessments are supplied, also return comparison {summary, improved_areas, remaining_gaps}. "
                 "Compare only assessed answers to the same question. Cite Q numbers, never numeric scores. "
                 "Do not claim improvement for skipped, unanswered or rejected questions.")},
@@ -110,10 +140,14 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
             if not isinstance(values, list) or len(values) > 30 or any(not isinstance(v, str) or not v.strip() for v in values):
                 raise ValueError("Invalid coaching list")
             if key != "practice_plan" or values:
-                base[key] = [clean(v) for v in values]
+                base[key] = [short(clean(v)) for v in values[:MAX_OVERVIEW_ITEMS]]
         if not isinstance(result["summary"], str) or not result["summary"].strip():
             raise ValueError("Missing overview")
-        base.update(summary=clean(result["summary"]), jd_alignment=json.loads(clean(json.dumps(alignment), 30000)),
+        for kind, detail in (("met", "basis"), ("gaps", "gap_detail")):
+            alignment[kind] = alignment[kind][:MAX_OVERVIEW_ITEMS]
+            for entry in alignment[kind]:
+                entry[detail] = short(entry[detail], 160)
+        base.update(summary=short(clean(result["summary"]), 400), jd_alignment=json.loads(clean(json.dumps(alignment), 30000)),
                     model=completion.model, used_fallback=False)
         comparison = result.get("comparison")
         if previous_items and isinstance(comparison, dict):
