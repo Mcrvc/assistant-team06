@@ -306,6 +306,47 @@
       || serverInterviews.find(item => item.id === account.activeId)
       || null;
   }
+
+  // Interview dates are stored as en-GB "DD/MM/YYYY" (or an ISO created_at).
+  // Normalize them so the dashboard can show a consistent "MM/DD/YYYY" label.
+  function parseInterviewDate(value) {
+    if (typeof value !== "string") return null;
+    const text = value.trim();
+    if (!text) return null;
+    const parts = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (parts) {
+      const first = Number(parts[1]);
+      const second = Number(parts[2]);
+      const year = Number(parts[3]);
+      if (first > 12 && second > 12) return null;
+      // Stored dates use en-GB "DD/MM/YYYY"; only treat a value as US-style
+      // when the second part is clearly a day (e.g. an older "12/25/2026").
+      const usStyle = second > 12 && first <= 12;
+      const month = usStyle ? first : second;
+      const day = usStyle ? second : first;
+      if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+      return new Date(year, month - 1, day);
+    }
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  function interviewDate(interview) {
+    const created = interview.created_at ? new Date(interview.created_at) : null;
+    if (created && !Number.isNaN(created.getTime())) return created;
+    return parseInterviewDate(interview.date);
+  }
+  function interviewDateLabel(interview) {
+    const date = interviewDate(interview);
+    if (!date) return typeof interview.date === "string" ? interview.date : "";
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${month}/${day}/${date.getFullYear()}`;
+  }
+  function interviewSortTime(interview) {
+    const date = interviewDate(interview);
+    return date ? date.getTime() : 0;
+  }
+
   function startInterview(customCV, customPdf, source) {
     const id = "interview-" + Date.now();
     let interviewCV = ["", "", "", ""];
@@ -2484,7 +2525,13 @@
   if (page === "storage") {
     const listContainer = $("#interview-list");
     const emptyContainer = $("#storage-empty");
+    const noResultsContainer = $("#storage-no-results");
+    const clearFiltersBtn = $("#storage-clear-filters");
+    const searchInput = $("#interview-search");
+    const filterPills = $$(".filter-pill[data-status-filter]");
     const gridHead = $(".storage-grid-head");
+    let searchTerm = "";
+    let statusFilter = "all";
     // Demo entries never count as cached data: if only those exist, treat the
     // page as empty so the loading overlay and error feedback stay visible.
     const hasCached = Array.isArray(account.interviews) &&
@@ -2521,6 +2568,14 @@
       } catch (_) { /* keep local cache if the API is unavailable */ }
     }
 
+    function setFilterButtons() {
+      filterPills.forEach(pill => {
+        const active = pill.dataset.statusFilter === statusFilter;
+        pill.classList.toggle("is-active", active);
+        pill.setAttribute("aria-pressed", String(active));
+      });
+    }
+
     function renderInterviews() {
       const signature = historySignature(account.interviews);
       if (signature === renderedHistorySignature) return;
@@ -2528,19 +2583,26 @@
       const openGroups = new Map([...listContainer.querySelectorAll("details[data-group-id]")]
         .map(group => [group.dataset.groupId, group.open]));
       listContainer.replaceChildren();
-      const total = account.interviews ? account.interviews.length : 0;
+      const all = Array.isArray(account.interviews)
+        ? account.interviews.filter(item => item && item.sample !== true)
+        : [];
+      const term = searchTerm.trim().toLowerCase();
+      const visible = all.filter(item => {
+        const matchesSearch = !term ||
+          (typeof item.name === "string" && item.name.toLowerCase().includes(term));
+        const matchesStatus = statusFilter === "all" ||
+          (statusFilter === "finished" ? item.finished === true : item.finished !== true);
+        return matchesSearch && matchesStatus;
+      });
 
-      if (total === 0) {
-        if (gridHead) gridHead.classList.add("is-hidden");
-        if (emptyContainer) emptyContainer.classList.remove("is-hidden");
-        return;
-      }
-
-      if (gridHead) gridHead.classList.remove("is-hidden");
-      if (emptyContainer) emptyContainer.classList.add("is-hidden");
+      const noInterviews = all.length === 0;
+      const noMatches = !noInterviews && visible.length === 0;
+      if (gridHead) gridHead.classList.toggle("is-hidden", noInterviews);
+      if (emptyContainer) emptyContainer.classList.toggle("is-hidden", noInterviews === false);
+      if (noResultsContainer) noResultsContainer.classList.toggle("is-hidden", noMatches === false);
 
       const groups = new Map();
-      for (const item of account.interviews) {
+      for (const item of visible) {
         const key = item.rootInterviewId || item.id;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(item);
@@ -2560,9 +2622,8 @@
         groupContainers.set(key, container);
         listContainer.append(container);
       }
-      [...account.interviews].sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
+      [...visible].sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
         const index = account.interviews.findIndex(x => x.id === interview.id);
-
         const row = document.createElement("div");
         row.className = "storage-row-card";
 
@@ -2704,7 +2765,7 @@
         actionLink.href = interview.finished
           ? "report.html"
           : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
-        actionLink.textContent = interview.finished ? "View report" : "Continue";
+        actionLink.textContent = interview.finished ? "View Report" : "Continue";
         actionLink.addEventListener("click", () => {
           account.activeId = interview.id;
           save();
@@ -2728,7 +2789,8 @@
               return;
             }
           }
-          account.interviews.splice(index, 1);
+          const currentIndex = account.interviews.indexOf(interview);
+          if (currentIndex >= 0) account.interviews.splice(currentIndex, 1);
           if (account.activeId === interview.id) account.activeId = null;
           save();
           renderInterviews();
@@ -2749,6 +2811,27 @@
         groupContainers.get(interview.rootInterviewId || interview.id).append(row);
       });
     }
+
+    searchInput?.addEventListener("input", () => {
+      searchTerm = searchInput.value;
+      renderInterviews();
+    });
+    filterPills.forEach(pill => {
+      pill.addEventListener("click", () => {
+        statusFilter = pill.dataset.statusFilter || "all";
+        setFilterButtons();
+        renderInterviews();
+      });
+    });
+    clearFiltersBtn?.addEventListener("click", () => {
+      searchTerm = "";
+      statusFilter = "all";
+      if (searchInput) searchInput.value = "";
+      setFilterButtons();
+      renderInterviews();
+      searchInput?.focus();
+    });
+    setFilterButtons();
 
     if (hasCached) {
       renderInterviews();
@@ -3292,6 +3375,131 @@
         checkScroll();
       }
     }
+
+    const recentSection = $("#dashboard-recent");
+    const recentStats = $("#recent-stats");
+    const recentList = $("#recent-list");
+    const howSection = $("#how-it-works");
+
+    function dashboardQuestionTotal(interview) {
+      return Math.max(
+        Number.isInteger(interview.totalQuestions) ? interview.totalQuestions : 0,
+        Array.isArray(interview.questions) ? interview.questions.length : 0,
+        Array.isArray(interview.answers) ? interview.answers.length : 0,
+        3
+      );
+    }
+
+    function dashboardAnsweredCount(interview) {
+      const total = dashboardQuestionTotal(interview);
+      if (interview.finished) return total;
+      return Array.isArray(interview.answers)
+        ? interview.answers.filter(answer => typeof answer === "string" && answer.trim()).length
+        : 0;
+    }
+
+    function createRecentStat(label, value) {
+      const card = document.createElement("div");
+      card.className = "recent-stat";
+      const labelElement = document.createElement("span");
+      labelElement.textContent = label;
+      const valueElement = document.createElement("strong");
+      valueElement.textContent = value;
+      card.append(labelElement, valueElement);
+      return card;
+    }
+
+    function renderDashboardRecent() {
+      if (!recentSection || !recentStats || !recentList) return;
+      // A lightweight snapshot: newest three only. The full, filterable list
+      // lives on storage.html via the "View all interviews" link.
+      const allInterviews = (account.interviews || []).filter(item => item && item.sample !== true);
+      const interviews = allInterviews
+        .slice()
+        .sort((a, b) => interviewSortTime(b) - interviewSortTime(a))
+        .slice(0, 3);
+
+      if (allInterviews.length === 0) {
+        recentSection.classList.add("is-hidden");
+        if (howSection) howSection.classList.remove("is-hidden");
+        return;
+      }
+
+      recentSection.classList.remove("is-hidden");
+      if (howSection) howSection.classList.add("is-hidden");
+
+      const finished = allInterviews.filter(interview => interview.finished).length;
+      recentStats.replaceChildren(
+        createRecentStat("Total interviews", allInterviews.length),
+        createRecentStat("Finished", finished),
+        createRecentStat("In progress", allInterviews.length - finished)
+      );
+
+      recentList.replaceChildren();
+      interviews.slice(0, 3).forEach(interview => {
+        const row = document.createElement("div");
+        row.className = "recent-item";
+
+        const main = document.createElement("div");
+        main.className = "recent-item-main";
+        const name = document.createElement("strong");
+        name.textContent = interview.name || "Interview";
+        const meta = document.createElement("small");
+        meta.textContent = interviewDateLabel(interview) || "Saved interview";
+        main.append(name, meta);
+
+        const progress = document.createElement("div");
+        progress.className = "recent-item-progress";
+        progress.textContent = `${Math.min(dashboardAnsweredCount(interview), dashboardQuestionTotal(interview))} / ${dashboardQuestionTotal(interview)} questions`;
+
+        const statusWrap = document.createElement("div");
+        statusWrap.className = "recent-item-status";
+        const status = document.createElement("span");
+        status.className = "status" + (interview.finished ? "" : " unfinished");
+        status.textContent = interview.finished ? "Finished" : "Unfinished";
+        statusWrap.append(status);
+
+        const actions = document.createElement("div");
+        actions.className = "recent-item-actions";
+        const actionLink = document.createElement("a");
+        actionLink.className = "btn btn-secondary btn-session-action";
+        actionLink.href = interview.finished
+          ? "report.html"
+          : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
+        actionLink.textContent = interview.finished ? "View Report" : "Continue";
+        actionLink.addEventListener("click", () => {
+          account.activeId = interview.id;
+          save();
+        });
+
+        // Destructive actions live only on the full management page.
+        actions.append(actionLink);
+        row.append(main, progress, statusWrap, actions);
+        recentList.append(row);
+      });
+    }
+
+    async function syncDashboardRecent() {
+      try {
+        const result = await api.request("/api/interviews", { loading: false, notify: false });
+        if (result.ok && Array.isArray(result.data)) {
+          const previousById = new Map((account.interviews || []).map(item => [item.id, item]));
+          account.interviews = result.data.map(view =>
+            serverInterviewFromView(view, previousById.get(view.id) || null)
+          );
+          if (account.activeId && !account.interviews.some(item => item.id === account.activeId)) {
+            account.activeId = null;
+          }
+          save();
+        }
+      } catch (_) {
+        /* Keep the cached recent list when the API is unavailable. */
+      } finally {
+        renderDashboardRecent();
+      }
+    }
+
+    syncDashboardRecent();
   }
 
   // Preserve state between separate file:// documents in the same tab.
