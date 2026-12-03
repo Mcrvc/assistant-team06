@@ -4526,3 +4526,8 @@ body.has-loading { overflow: hidden; }
 
 .coaching-grid > section, .coaching-report > section { padding: 18px; border: 1px solid var(--line); border-radius: 14px; margin: 16px 0; background: var(--soft); }
 .attempt-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+
+/* Microphone picker next to the record button (bug log: choose another mic). */
+.mic-select-wrap { display: inline-flex; align-items: center; margin-left: 10px; }
+.mic-select { max-width: 210px; padding: 6px 8px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+.retake-name-note { margin: 0 0 16px; font-size: 14px; }

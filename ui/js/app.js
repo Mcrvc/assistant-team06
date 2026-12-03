@@ -2249,9 +2249,18 @@
       window.addEventListener("popstate", () => triggerSaveAndExit("dashboard.html"));
     } catch (_) {}
 
+    // Bug log: the mic failed silently in some browsers. Explain each failure.
+    const MIC_ERRORS = {
+      "not-allowed": "Microphone access is blocked. Allow the microphone for this site in your browser settings, or type your answer.",
+      "service-not-allowed": "This browser does not allow speech-to-text here. Try Chrome or Edge, or type your answer.",
+      "audio-capture": "No working microphone was found. Plug one in or choose another microphone next to the record button.",
+      "network": "Speech-to-text needs an internet connection (Chrome/Edge send audio to their speech service). Please type your answer.",
+      "language-not-supported": "Speech-to-text does not support English in this browser. Please type your answer."
+    };
+
     function startRecording() {
       if (!window.Voice?.sttSupported()) {
-        showAnswerError("Speech recognition is unavailable in this browser. Please type your answer.");
+        showAnswerError("Voice input works in Chrome or Edge. In this browser, please type your answer.");
         return;
       }
       const recordingStep = currentStep;
@@ -2282,10 +2291,11 @@
             updateCharCount();
           },
           onError: (err) => {
-            if (err === "not-allowed" && micSub) {
-              micSub.textContent = "Microphone access denied.";
-            }
+            // stopRecording() resets the button text, so show the reason afterwards.
             if (isRecording) stopRecording();
+            if (err !== "aborted") {
+              showAnswerError(MIC_ERRORS[err] || "Speech-to-text stopped unexpectedly. Please try again or type your answer.");
+            }
           },
           onEnd: () => {
             if (isRecording) stopRecording();
@@ -2322,6 +2332,37 @@
           startRecording();
         }
       });
+    }
+
+    // Microphone picker next to the record button (labels appear after permission).
+    const micSelect = $("#mic-select");
+    const ASK_MICS = "__ask__";
+    async function fillMicSelect(askPermission) {
+      const voice = window.Voice;
+      if (!micSelect || !voice?.sttSupported?.() || !voice.micPickerSupported?.()) return;
+      let mics = [];
+      try { mics = await voice.listMicrophones({ askPermission }); } catch (_) { mics = []; }
+      const saved = voice.getMicrophone();
+      const options = [new Option("Default microphone", "")];
+      mics.forEach((mic, index) => options.push(new Option(mic.label || `Microphone ${index + 1}`, mic.id)));
+      if (!mics.some(mic => mic.label)) options.push(new Option("Show my microphones…", ASK_MICS));
+      micSelect.replaceChildren(...options);
+      micSelect.value = mics.some(mic => mic.id === saved) ? saved : "";
+      micSelect.closest(".mic-select-wrap").hidden = false;
+    }
+    if (micSelect) {
+      micSelect.addEventListener("change", () => {
+        if (micSelect.value === ASK_MICS) {
+          fillMicSelect(true);
+          return;
+        }
+        window.Voice?.setMicrophone?.(micSelect.value);
+        if (isRecording) {   // switch device on the next recording
+          stopRecording();
+        }
+      });
+      navigator.mediaDevices?.addEventListener?.("devicechange", () => fillMicSelect(false));
+      fillMicSelect(false);
     }
 
     $$("[data-save-answer]").forEach(link => link.addEventListener("click", () => {

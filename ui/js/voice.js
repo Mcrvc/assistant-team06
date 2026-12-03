@@ -32,6 +32,59 @@
   let speakToken = 0;
   let recognition = null;
   let isListening = false;
+  // Bug log: let the candidate pick a microphone. The choice is per browser.
+  const MIC_KEY = "yourin-mic-device";
+  let micStream = null;
+
+  function micPickerSupported() {
+    return Boolean(navigator.mediaDevices
+      && typeof navigator.mediaDevices.enumerateDevices === "function"
+      && typeof navigator.mediaDevices.getUserMedia === "function");
+  }
+
+  function getMicrophone() {
+    try { return localStorage.getItem(MIC_KEY) || ""; } catch (_) { return ""; }
+  }
+
+  function setMicrophone(deviceId) {
+    try {
+      if (deviceId) localStorage.setItem(MIC_KEY, deviceId);
+      else localStorage.removeItem(MIC_KEY);
+    } catch (_) { /* Storage may be disabled; the default mic is used. */ }
+  }
+
+  /** Audio inputs as [{id, label}]. Labels are empty until mic permission is granted. */
+  async function listMicrophones(options = {}) {
+    if (!micPickerSupported()) return [];
+    if (options.askPermission) {
+      try {
+        const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+        probe.getTracks().forEach(track => track.stop());
+      } catch (_) { /* Denied: list what the browser still exposes. */ }
+    }
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const seen = new Set();
+    const mics = [];
+    devices.forEach(device => {
+      if (device.kind !== "audioinput" || !device.deviceId || seen.has(device.deviceId)) return;
+      seen.add(device.deviceId);
+      mics.push({ id: device.deviceId, label: device.label || "" });
+    });
+    return mics;
+  }
+
+  function releaseMicrophone() {
+    if (micStream) {
+      micStream.getTracks().forEach(track => track.stop());
+      micStream = null;
+    }
+  }
+
+  function micErrorCode(error) {
+    const name = error && error.name;
+    if (name === "NotAllowedError" || name === "SecurityError") return "not-allowed";
+    return "audio-capture"; // NotFoundError, OverconstrainedError, NotReadableError, ...
+  }
 
   function speechSynthesisSupported() {
     return Boolean(
@@ -207,6 +260,15 @@
         active.stop();
       } catch (_) { /* Ignore recognition stop errors. */ }
     }
+    releaseMicrophone();
+  }
+
+  // Chrome with MediaStreamTrack input listens to the chosen mic; other engines
+  // ignore the extra argument and use the system default microphone.
+  function startRecognition(rec) {
+    const track = micStream && micStream.getAudioTracks()[0];
+    if (track && track.readyState === "live") rec.start(track);
+    else rec.start();
   }
 
   function startListening(callbacks = {}) {
@@ -249,6 +311,7 @@
       if (event.error === "no-speech" && isListening) return;
       isListening = false;
       recognition = null;
+      releaseMicrophone();
       if (typeof callbacks.onError === "function") callbacks.onError(event.error);
     };
 
@@ -256,18 +319,49 @@
       if (recognition !== rec) return;
       if (isListening) {
         try {
-          rec.start();
+          startRecognition(rec);
           return;
         } catch (_) { /* Fall through to end state if restart fails. */ }
       }
       isListening = false;
       recognition = null;
+      releaseMicrophone();
       if (typeof callbacks.onEnd === "function") callbacks.onEnd();
     };
 
+    recognition = rec;
+    isListening = true;
+    const deviceId = getMicrophone();
+    if (deviceId && micPickerSupported()) {
+      // Open the chosen microphone first; errors are reported through onError.
+      navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } })
+        .then(stream => {
+          if (recognition !== rec) {
+            stream.getTracks().forEach(track => track.stop());
+            return;
+          }
+          micStream = stream;
+          try {
+            startRecognition(rec);
+          } catch (_) {
+            isListening = false;
+            recognition = null;
+            releaseMicrophone();
+            if (typeof callbacks.onError === "function") callbacks.onError("start-failed");
+          }
+        })
+        .catch(error => {
+          if (recognition !== rec) return;
+          isListening = false;
+          recognition = null;
+          releaseMicrophone();
+          if (error && error.name === "OverconstrainedError") setMicrophone(""); // saved mic is gone
+          if (typeof callbacks.onError === "function") callbacks.onError(micErrorCode(error));
+        });
+      return true;
+    }
+
     try {
-      recognition = rec;
-      isListening = true;
       rec.start();
       return true;
     } catch (_) {
@@ -289,5 +383,9 @@
     stopSpeaking,
     startListening,
     stopListening,
+    micPickerSupported,
+    listMicrophones,
+    getMicrophone,
+    setMicrophone,
   };
 })();
