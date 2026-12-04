@@ -230,6 +230,7 @@ class RetakeComparison(CoachingComparison):
 
 class RetakeRequest(Contract):
     request_id: str = Field(min_length=1, max_length=200)
+    question_indices: list[int] | None = Field(default=None, min_length=1, max_length=50)
 
 
 class ReportItem(Contract):
