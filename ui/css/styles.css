@@ -2543,6 +2543,12 @@ td:first-child { max-width: 320px; overflow-wrap: anywhere; }
   padding-top: 10px;
   border-top: 1px solid rgba(146, 199, 207, 0.35);
   gap: 12px;
+  flex-wrap: wrap;
+}
+.question-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .question-voice-tag {
@@ -3747,6 +3753,71 @@ body.auth-guard-open { overflow: hidden; }
   justify-content: flex-end;
   gap: 10px;
   margin-top: 14px;
+}
+body.modal-open { overflow: hidden; }
+.btn-retake-starred {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.btn-retake-starred:hover:not(:disabled) {
+  background: #fef3c7;
+  border-color: #f59e0b;
+}
+.btn-retake-starred:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.retake-choice-modal {
+  max-width: 520px;
+}
+.retake-choice-session {
+  margin: 0;
+  font-size: 14px;
+  color: #475569;
+}
+.retake-choice-options {
+  display: grid;
+  gap: 12px;
+}
+.retake-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 92, 88, 0.16);
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+.retake-choice-card:hover:not(:disabled) {
+  border-color: #0f5c58;
+  background: #f4faf8;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(15, 92, 88, 0.08);
+}
+.retake-choice-card--starred:hover:not(:disabled) {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+.retake-choice-card:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  background: #f8fafc;
+}
+.retake-choice-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.retake-choice-desc {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #475569;
 }
 .report-follow-up { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); min-width: 0; }
 .report-follow-up p + p { margin-top: 16px; }

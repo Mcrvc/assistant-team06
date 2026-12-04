@@ -266,11 +266,16 @@
     let ticking = false;
     function update() {
       const y = window.scrollY || 0;
+      const overlayOpen = document.body.classList.contains("auth-guard-open") ||
+        document.body.classList.contains("modal-open") ||
+        Boolean(header.querySelector("[aria-expanded='true']"));
       if (y <= 16) {
         header.classList.remove("is-scrolled", "is-bar-hidden");
       } else {
         header.classList.add("is-scrolled");
-        if (y > lastY + 6 && y > 80) {
+        if (overlayOpen) {
+          header.classList.remove("is-bar-hidden");
+        } else if (y > lastY + 6 && y > 80) {
           header.classList.add("is-bar-hidden");
         } else if (y < lastY - 6) {
           header.classList.remove("is-bar-hidden");

@@ -8,13 +8,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Report · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261213">
+  <link rel="stylesheet" href="css/styles.css?v=20261215">
   <script src="js/data.js?v=20261203" defer></script>
-  <script src="js/ui.js?v=20261212" defer></script>
+  <script src="js/ui.js?v=20261215" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261213" defer></script>
+  <script src="js/app.js?v=20261215" defer></script>
 </head>
 <body data-page="report">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -103,8 +103,12 @@
           <polyline points="1 4 1 10 7 10"></polyline>
           <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
         </svg>
-        <span>Retake interview</span>
+        <span>Retake full interview</span>
       </a>
+      <button type="button" class="btn btn-secondary btn-pill-action btn-retake-starred" id="retake-starred-btn">
+        <span aria-hidden="true">★</span>
+        <span>Retake starred questions (<span id="report-retake-starred-count">0</span>)</span>
+      </button>
       <a class="btn btn-pill-action" href="system-feedback.html">
         <span>Rate this feedback</span>
         <span aria-hidden="true">→</span>

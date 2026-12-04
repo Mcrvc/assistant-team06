@@ -32,6 +32,7 @@ def test_coaching_retake_and_grouped_history(browser_page, website):
     expect(page.locator("#report-content")).not_to_contain_text(re.compile(r"\d+(?:\.\d+)?/10"))
     page.goto(website + "/storage.html")
     page.get_by_role("button", name="Retake", exact=True).click()
+    page.locator("#retake-choice-full").click()
     page.wait_for_url("**/interview.html?id=*")
     expect(page.locator("#answer")).to_have_value("")
     second_id = page.url.split("?id=")[1]
@@ -136,6 +137,7 @@ def test_rename_single_and_grouped_interviews_in_storage(browser_page, website):
     expect(page.locator(".storage-row-card .session-title").first).to_have_text("Renamed Single")
 
     page.get_by_role("button", name="Retake", exact=True).click()
+    page.locator("#retake-choice-full").click()
     page.wait_for_url("**/interview.html?id=*")
     page.goto(website + "/storage.html")
     group = page.locator("details.interview-attempt-group")
@@ -144,3 +146,44 @@ def test_rename_single_and_grouped_interviews_in_storage(browser_page, website):
     group_editor.fill("Renamed Group")
     group_editor.press("Enter")
     expect(group.locator(".attempt-group-name")).to_have_text("Renamed Group")
+
+
+def test_star_during_interview_and_retake_starred_questions(browser_page, website):
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    # Star question 1 while taking the interview
+    star_btn = page.locator("#interview-star-btn")
+    expect(star_btn).to_be_visible()
+    expect(star_btn).to_have_text("☆ Star")
+    star_btn.click()
+    expect(star_btn).to_have_text("★ Starred")
+
+    for index in range(3):
+        page.locator("#answer").fill(ANSWERS[index])
+        page.locator("#next-question-btn").click()
+        if index < 2:
+            expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, "Starred Flow")
+
+    # Report reflects the star from interview and exposes both retake buttons
+    expect(page.locator("#report-cards .btn-star-question").first).to_have_text("★ Starred")
+    expect(page.locator("#retake-interview-btn")).to_contain_text("Retake full interview")
+    expect(page.locator("#retake-starred-btn")).to_contain_text("Retake starred questions (1)")
+    expect(page.locator("#retake-starred-btn")).to_be_enabled()
+
+    # Start a full retake, leave it in progress, and verify Attempt 1 still keeps Retake
+    page.locator("#retake-interview-btn").click()
+    page.wait_for_url("**/interview.html?id=*")
+    page.goto(website + "/storage.html")
+    group = page.locator("details.interview-attempt-group")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2", "Attempt 1"])
+    attempt_one_retake = group.locator(".storage-attempt-row", has_text="Attempt 1").get_by_role("button", name="Retake", exact=True)
+    expect(attempt_one_retake).to_be_visible()
+
+    # Clicking Retake opens the choice overlay and allows retaking starred questions
+    attempt_one_retake.click()
+    expect(page.locator("#retake-choice-modal")).to_be_visible()
+    expect(page.locator("#retake-choice-starred")).to_be_enabled()
+    page.locator("#retake-choice-starred").click()
+    page.wait_for_url("**/interview.html?id=*")
+    expect(page.locator("#question-badge")).to_have_text("1 of 1")
