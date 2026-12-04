@@ -61,7 +61,6 @@
       '  <p class="loading-eyebrow" data-loading-eyebrow>Please wait</p>',
       '  <h2 class="loading-title" id="loading-title" data-loading-title>Working…</h2>',
       '  <p class="loading-detail" id="loading-detail" data-loading-detail></p>',
-      '  <div class="loading-bar" aria-hidden="true"><span></span></div>',
       '  <p class="loading-cold" data-loading-cold hidden>',
       '    <strong>Waking up the demo server…</strong>',
       '    <span data-loading-cold-text></span>',
@@ -184,7 +183,7 @@
     const tips = window.INTERVIEW_TIPS || [];
     if (tips.length && /interview|report|grad/i.test(opts.title)) {
       let index = 0;
-      const rotate = () => { tip.textContent = "Interview tip: " + tips[index++ % tips.length]; tip.hidden = false; };
+      const rotate = () => { tip.textContent = tips[index++ % tips.length]; tip.hidden = false; };
       current.tipDelay = setTimeout(() => {
         if (!current) return;
         rotate();

@@ -53,6 +53,64 @@ _BROWSER_HEADERS = {
 }
 
 
+_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_PHONE_RE = re.compile(r"(?:\+?\d[\d .()-]{7,}\d)")
+_YEAR_RE = re.compile(r"\b(?:19[5-9]\d|20[0-4]\d)\b")
+# Section headings and common CV words. English single words; Vietnamese as
+# whole phrases (accents removed) because single syllables are too common.
+_CV_WORDS = frozenset({
+    "experience", "education", "skills", "skill", "projects", "project", "summary", "objective",
+    "profile", "certifications", "certificate", "languages", "references", "employment",
+    "internship", "university", "college", "degree", "bachelor", "gpa", "responsibilities",
+    "achievements", "awards", "contact", "email", "phone", "linkedin", "github", "developer",
+    "engineer", "intern", "manager", "student",
+})
+_CV_PHRASES_VI = (
+    "kinh nghiem", "hoc van", "ky nang", "du an", "muc tieu", "chung chi", "lien he",
+    "dai hoc", "sinh vien", "thuc tap", "cong viec", "thong tin ca nhan",
+)
+
+
+def _ascii_fold(word: str) -> str:
+    import unicodedata
+    folded = unicodedata.normalize("NFD", word.casefold().replace("đ", "d"))
+    return "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
+
+
+def looks_like_cv_text(text: str) -> bool:
+    """Cheap check that extracted PDF text is real prose that could be a CV.
+
+    Rejects random characters, repeated filler and documents with no CV signal.
+    It is a heuristic, not an AI classifier: the aim is to stop obvious junk.
+    """
+    words = [w for w in _WORD_RE.findall(text) if len(w) >= 2]
+    if len(words) < 4:
+        return False
+    visible = sum(1 for ch in text if not ch.isspace())
+    letters = sum(len(w) for w in _WORD_RE.findall(text))
+    if visible == 0 or letters / visible < 0.5:
+        return False  # mostly digits/symbols
+    folded = [_ascii_fold(w) for w in words]
+    if len(set(folded)) / len(folded) < 0.3:
+        return False  # the same few tokens repeated
+    vowels = set("aeiouy")
+    wordlike = [w for w in folded if 2 <= len(w) <= 20 and vowels & set(w)
+                and not re.search(r"[^aeiouy]{6,}", w)]
+    if len(wordlike) / len(folded) < 0.6:
+        return False  # keyboard mashing / random letters
+    joined = " " + " ".join(folded) + " "
+    cv_terms = len({w for w in folded if w in _CV_WORDS}) + sum(
+        f" {phrase} " in joined for phrase in _CV_PHRASES_VI)
+    signals = sum((
+        bool(_EMAIL_RE.search(text)),
+        bool(_PHONE_RE.search(text)),
+        bool(_YEAR_RE.search(text)),
+        cv_terms >= 2,
+    ))
+    return signals >= 1
+
+
 def _normalize_whitespace(text: str) -> str:
     text = text.replace("\x00", "")
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
@@ -110,6 +168,12 @@ def extract_pdf_text(
             400,
             "pdf_no_text",
             "No selectable text found in this PDF (it may be a scanned image). Please paste your CV text instead.",
+        )
+    if not looks_like_cv_text(text[:max_chars]):
+        raise InterviewError(
+            400,
+            "pdf_not_cv",
+            "This PDF does not look like a CV. Please upload your CV, or paste your CV text instead.",
         )
     truncated = len(text) > max_chars
     return text[:max_chars], truncated

@@ -1878,6 +1878,21 @@
     const robotReplayBtn = $("#robot-replay-btn");
     let mimeTimer = null;
     let typingGazeTimer = null;
+    let isRobotSpeaking = false;
+
+    function setReplayButtonState(speaking) {
+      isRobotSpeaking = Boolean(speaking);
+      if (!robotReplayBtn) return;
+      const label = robotReplayBtn.querySelector("span");
+      const icon = robotReplayBtn.querySelector("svg path");
+      robotReplayBtn.classList.toggle("is-speaking", isRobotSpeaking);
+      robotReplayBtn.setAttribute(
+        "aria-label",
+        isRobotSpeaking ? "Stop question reading" : "Replay question reading"
+      );
+      if (label) label.textContent = isRobotSpeaking ? "Stop" : "Replay";
+      if (icon) icon.setAttribute("d", isRobotSpeaking ? "M6 6h12v12H6z" : "M8 5v14l11-7z");
+    }
 
     // A fallback question set (the AI writer was unavailable) must never look
     // like the real one: say so, instead of silently showing generic prompts.
@@ -1938,6 +1953,7 @@
     function startRobotMime(customDuration) {
       const generation = ++mimeGeneration;
       if (!robotStage) return;
+      setReplayButtonState(false);
       if (mimeTimer) clearTimeout(mimeTimer);
       if (typingGazeTimer) clearTimeout(typingGazeTimer);
       resetRobotGaze();
@@ -1950,6 +1966,7 @@
         const started = window.Voice.speak(qText, {
           onStart: () => {
             if (generation !== mimeGeneration || !robotStage) return;
+            setReplayButtonState(true);
             robotStage.classList.remove("is-idle", "is-listening", "is-watching", "is-typing", "is-loading-tts");
             robotStage.classList.add("is-miming");
           },
@@ -1973,6 +1990,7 @@
 
     function stopRobotMime() {
       mimeGeneration += 1;
+      setReplayButtonState(false);
       if (mimeTimer) clearTimeout(mimeTimer);
       if (window.Voice && typeof window.Voice.stopSpeaking === "function") {
         window.Voice.stopSpeaking();
@@ -1986,6 +2004,10 @@
 
     if (robotReplayBtn) {
       robotReplayBtn.addEventListener("click", () => {
+        if (isRobotSpeaking) {
+          stopRobotMime();
+          return;
+        }
         startRobotMime();
       });
     }
@@ -2168,8 +2190,12 @@
     const exitBackground = $$(".site-header, .interview-panel, .site-footer");
     function setExitDialogOpen(open) {
       exitModal.classList.toggle("is-hidden", !open);
+      if (!open) exitModalConfirmBtn?.classList.remove("is-programmatic-focus");
       exitBackground.forEach(element => { element.inert = open; });
     }
+    exitModalConfirmBtn?.addEventListener("blur", () => {
+      exitModalConfirmBtn.classList.remove("is-programmatic-focus");
+    });
     exitModalConfirmBtn?.addEventListener("click", async event => {
       event.preventDefault();
       exitModalConfirmBtn.disabled = true;
@@ -2224,7 +2250,8 @@
       exitModalConfirmBtn.disabled = false;
       exitModalCancelBtn.disabled = false;
       setExitDialogOpen(true);
-      exitModalConfirmBtn.focus();
+      exitModalConfirmBtn.classList.add("is-programmatic-focus");
+      exitModalConfirmBtn.focus({ preventScroll: true });
     }
     interviewSignOut = () => {
       signOutAfterSave = true;
@@ -2249,9 +2276,26 @@
       window.addEventListener("popstate", () => triggerSaveAndExit("dashboard.html"));
     } catch (_) {}
 
+    // Bug log: the mic failed silently in some browsers. Explain each failure.
+    const MIC_ERRORS = {
+      "not-allowed": "Microphone access is blocked. Allow the microphone for this site in your browser settings, or type your answer.",
+      "service-not-allowed": "This browser does not allow speech-to-text here. Try Chrome or Edge, or type your answer.",
+      "audio-capture": "No working microphone was found. Plug one in or choose another microphone next to the record button.",
+      "network": "Speech-to-text needs an internet connection (Chrome/Edge send audio to their speech service). Please type your answer.",
+      "language-not-supported": "Speech-to-text does not support English in this browser. Please type your answer."
+    };
+
+    function showMicNotice(message) {
+      if (window.YourinErrors && typeof window.YourinErrors.showToast === "function") {
+        window.YourinErrors.showToast(message, { type: "warning" });
+        return;
+      }
+      showAnswerError(message);
+    }
+
     function startRecording() {
       if (!window.Voice?.sttSupported()) {
-        showAnswerError("Speech recognition is unavailable in this browser. Please type your answer.");
+        showMicNotice("Voice input works in Chrome or Edge. In this browser, please type your answer.");
         return;
       }
       const recordingStep = currentStep;
@@ -2282,10 +2326,11 @@
             updateCharCount();
           },
           onError: (err) => {
-            if (err === "not-allowed" && micSub) {
-              micSub.textContent = "Microphone access denied.";
+            // Keep the mic active on transient network errors; only stop on fatal errors.
+            if (err !== "network" && isRecording) stopRecording();
+            if (err !== "aborted") {
+              showMicNotice(MIC_ERRORS[err] || "Speech-to-text stopped unexpectedly. Please try again or type your answer.");
             }
-            if (isRecording) stopRecording();
           },
           onEnd: () => {
             if (isRecording) stopRecording();
@@ -2295,7 +2340,7 @@
       }
 
       stopRecording();
-      showAnswerError("Could not start speech recognition. Please try again or type your answer.");
+      showMicNotice("Could not start speech recognition. Please try again or type your answer.");
     }
 
     function stopRecording() {
@@ -2316,6 +2361,7 @@
 
     if (micToggleBtn) {
       micToggleBtn.addEventListener("click", () => {
+        setMicMenuOpen(false);
         if (isRecording) {
           stopRecording();
         } else {
@@ -2323,6 +2369,129 @@
         }
       });
     }
+
+    // Split microphone control: the main button records; the corner trigger
+    // opens the same device list without starting or stopping the recording.
+    const micSplit = $("#mic-split");
+    const micMenuTrigger = $("#mic-menu-trigger");
+    const micMenu = $("#mic-menu");
+    let micMenuOpen = false;
+    let micMenuRequest = 0;
+
+    function positionMicMenu() {
+      if (!micMenu || !micMenuTrigger || micMenu.hidden) return;
+      micMenu.classList.remove("is-below");
+      const rect = micMenuTrigger.getBoundingClientRect();
+      const menuHeight = micMenu.offsetHeight + 12;
+      const spaceAbove = rect.top;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      if (spaceAbove < menuHeight && spaceBelow > spaceAbove) {
+        micMenu.classList.add("is-below");
+      }
+    }
+
+    function setMicMenuOpen(open) {
+      if (!micMenu || !micMenuTrigger) return;
+      micMenuOpen = Boolean(open);
+      micMenu.hidden = !micMenuOpen;
+      micMenuTrigger.setAttribute("aria-expanded", micMenuOpen ? "true" : "false");
+      if (!micMenuOpen) return;
+      positionMicMenu();
+      refreshMicMenu(false);
+    }
+
+    async function refreshMicMenu(askPermission) {
+      const voice = window.Voice;
+      if (!micMenu || !micMenuTrigger) return;
+      if (!voice?.sttSupported?.() || !voice?.micPickerSupported?.()) {
+        micMenuTrigger.hidden = true;
+        micSplit?.classList.remove("has-mic-menu");
+        setMicMenuOpen(false);
+        return;
+      }
+
+      micSplit?.classList.add("has-mic-menu");
+      micMenuTrigger.hidden = false;
+      const request = ++micMenuRequest;
+      let mics = [];
+      try {
+        mics = await voice.listMicrophones({ askPermission });
+      } catch (_) {
+        mics = [];
+      }
+      if (request !== micMenuRequest) return;
+
+      const saved = voice.getMicrophone();
+      const hasSaved = mics.some(mic => mic.id === saved);
+      const devices = [{ id: "", label: "Default microphone" }, ...mics];
+      const items = devices.map(device => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "mic-menu-item";
+        item.setAttribute("role", "menuitemradio");
+        const active = device.id ? device.id === saved : (!saved || !hasSaved);
+        item.setAttribute("aria-checked", active ? "true" : "false");
+
+        const check = document.createElement("span");
+        check.className = "mic-menu-check";
+        check.setAttribute("aria-hidden", "true");
+        check.textContent = "✓";
+
+        const label = document.createElement("span");
+        label.className = "mic-menu-label";
+        label.textContent = device.label || "Microphone";
+        item.append(check, label);
+
+        item.addEventListener("click", () => {
+          voice.setMicrophone?.(device.id);
+          if (isRecording) {   // switch device on the next recording
+            stopRecording();
+          }
+          setMicMenuOpen(false);
+          refreshMicMenu(false);
+        });
+        return item;
+      });
+
+      if (!mics.some(mic => mic.label)) {
+        const ask = document.createElement("button");
+        ask.type = "button";
+        ask.className = "mic-menu-item mic-menu-ask";
+        ask.setAttribute("role", "menuitem");
+        ask.textContent = "Show my microphones…";
+        ask.addEventListener("click", () => refreshMicMenu(true));
+        items.push(ask);
+      }
+
+      micMenu.replaceChildren(...items);
+      if (micMenuOpen) positionMicMenu();
+    }
+
+    if (micMenuTrigger) {
+      micMenuTrigger.addEventListener("click", event => {
+        event.stopPropagation();
+        setMicMenuOpen(!micMenuOpen);
+      });
+    }
+    if (micMenu) {
+      micMenu.addEventListener("click", event => event.stopPropagation());
+      navigator.mediaDevices?.addEventListener?.("devicechange", () => refreshMicMenu(false));
+      refreshMicMenu(false);
+    }
+    document.addEventListener("click", event => {
+      if (!micMenuOpen) return;
+      if (micSplit && micSplit.contains(event.target)) return;
+      setMicMenuOpen(false);
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !micMenuOpen) return;
+      setMicMenuOpen(false);
+      micMenuTrigger?.focus();
+    });
+    window.addEventListener("resize", positionMicMenu);
+    window.addEventListener("scroll", () => {
+      if (micMenuOpen) positionMicMenu();
+    }, { passive: true });
 
     $$("[data-save-answer]").forEach(link => link.addEventListener("click", () => {
       storeComposer();
@@ -2365,6 +2534,16 @@
   }
 
   if (page === "done-interview") {
+    // A retake already has its "<name> (Attempt N)" name, so do not ask again.
+    const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
+    const nameField = $("#interview-name")?.closest(".field");
+    if (isRetake(activeInterview()) && nameField) {
+      nameField.hidden = true;
+      const note = document.createElement("p");
+      note.className = "retake-name-note";
+      note.textContent = `Saved as "${activeInterview().name}". No new name needed for a retake.`;
+      nameField.after(note);
+    }
     $("#done-form").addEventListener("submit", async event => {
       event.preventDefault();
       let interview = activeInterview();
@@ -2390,9 +2569,10 @@
         return;
       }
 
-      const name = $("#interview-name").value.trim();
+      const retake = isRetake(interview);
+      const name = retake ? "" : $("#interview-name").value.trim();
       const targetName = (name || interview.name || "New Interview").slice(0, 200);
-      if (account.interviews.some(item =>
+      if (!retake && account.interviews.some(item =>
         item && item.id !== interview.id
         && String(item.name || "").trim().toLowerCase() === targetName.trim().toLowerCase()
       )) {
@@ -2586,6 +2766,12 @@
       const all = Array.isArray(account.interviews)
         ? account.interviews.filter(item => item && item.sample !== true)
         : [];
+      const allGroups = new Map();
+      for (const item of all) {
+        const groupKey = item.rootInterviewId || item.id;
+        if (!allGroups.has(groupKey)) allGroups.set(groupKey, []);
+        allGroups.get(groupKey).push(item);
+      }
       const term = searchTerm.trim().toLowerCase();
       const visible = all.filter(item => {
         const matchesSearch = !term ||
@@ -2615,7 +2801,17 @@
         if (attempts.length > 1) {
           const summary = document.createElement("summary");
           const root = attempts.find(x => x.id === key) || attempts[attempts.length - 1];
-          summary.textContent = `${root.name} - ${attempts.length} attempts`;
+          const groupName = document.createElement("span");
+          groupName.className = "attempt-group-name";
+          groupName.textContent = root.name;
+          const count = document.createElement("span");
+          count.className = "attempt-count-badge";
+          count.textContent = `${attempts.length} attempts`;
+          const chevron = document.createElement("span");
+          chevron.className = "attempt-chevron";
+          chevron.setAttribute("aria-hidden", "true");
+          chevron.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+          summary.append(groupName, count, chevron);
           container.append(summary);
           container.open = openGroups.has(key) ? openGroups.get(key) : attempts.some(x => x.id === account.activeId);
         }
@@ -2624,22 +2820,20 @@
       }
       [...visible].sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
         const index = account.interviews.findIndex(x => x.id === interview.id);
+        const key = interview.rootInterviewId || interview.id;
+        const isNested = (groups.get(key)?.length || 0) > 1;
         const row = document.createElement("div");
         row.className = "storage-row-card";
+        if (isNested) row.classList.add("is-nested");
 
         // Col 1: Name (inline editable)
         const colName = document.createElement("div");
         colName.className = "col-name-wrap";
-        if ((groups.get(interview.rootInterviewId || interview.id)?.length || 0) > 1) {
-          const attemptLabel = document.createElement("span");
-          attemptLabel.className = "attempt-label";
-          attemptLabel.textContent = `Attempt ${interview.attemptNumber || 1}`;
-          colName.append(attemptLabel);
-        }
 
         const title = document.createElement("span");
-        title.className = "session-title";
-        title.textContent = interview.name;
+        title.className = "session-title" + (isNested ? " attempt-label attempt-title" : "");
+        title.textContent = isNested ? `Attempt ${interview.attemptNumber || 1}` : interview.name;
+        if (isNested) title.title = interview.name;
 
         const editBtn = document.createElement("button");
         editBtn.type = "button";
@@ -2761,7 +2955,7 @@
         colActions.className = "col-actions-group";
 
         const actionLink = document.createElement("a");
-        actionLink.className = "btn btn-secondary btn-session-action";
+        actionLink.className = "btn btn-secondary btn-session-action btn-row-primary";
         actionLink.href = interview.finished
           ? "report.html"
           : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
@@ -2774,6 +2968,7 @@
         const deleteBtn = document.createElement("button");
         deleteBtn.type = "button";
         deleteBtn.className = "btn btn-secondary btn-session-action btn-session-delete";
+        deleteBtn.title = "Delete";
         deleteBtn.textContent = "Delete";
         deleteBtn.setAttribute("aria-label", `Delete ${interview.name}`);
         deleteBtn.addEventListener("click", deleteInterview);
@@ -2797,10 +2992,17 @@
         }
 
         colActions.append(actionLink);
-        if (interview.finished) {
+        const siblings = allGroups.get(key) || [interview];
+        const hasUnfinished = siblings.some(item => item.finished !== true);
+        const latestFinished = siblings
+          .filter(item => item.finished === true)
+          .slice()
+          .sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1) ||
+            interviewSortTime(b) - interviewSortTime(a))[0];
+        if (interview.finished === true && !hasUnfinished && latestFinished?.id === interview.id) {
           const retake = document.createElement("button");
           retake.type = "button";
-          retake.className = "btn btn-secondary";
+          retake.className = "btn btn-secondary btn-session-action";
           retake.textContent = "Retake";
           retake.addEventListener("click", () => startRetake(interview, retake));
           colActions.append(retake);
@@ -2961,9 +3163,23 @@
         feedbackBlock.append(coaching);
       }
       if (item?.previous_attempt) {
-        const prior = document.createElement("p");
+        // One labelled block so "last time" and "this time" can never be mixed up.
+        const prior = document.createElement("section");
         prior.className = "previous-attempt";
-        prior.textContent = `Previous: ${item.previous_attempt.label} - Current: ${item.label}. ${item.previous_attempt.feedback_summary}`;
+        const heading = document.createElement("h3");
+        heading.textContent = "Compared with your last attempt";
+        const change = document.createElement("p");
+        change.textContent = `Last attempt: ${item.previous_attempt.label} → This attempt: ${item.label}`;
+        const lastTime = {
+          Skipped: "You skipped this question last time.",
+          Unanswered: "You did not answer this question last time.",
+          Rejected: "Last time this answer could not be graded."
+        }[item.previous_attempt.label];
+        const detail = document.createElement("p");
+        detail.textContent = lastTime
+          || (item.previous_attempt.feedback_summary ? `Last time: ${item.previous_attempt.feedback_summary}` : "");
+        prior.append(heading, change);
+        if (detail.textContent) prior.append(detail);
         feedbackBlock.append(prior);
       }
 
@@ -2987,7 +3203,7 @@
       }
       if (item?.includes_follow_up) {
         const note = document.createElement("p");
-        note.textContent = "This feedback includes your original answer and follow-up.";
+        note.textContent = "This feedback grades your answer together with your follow-up reply.";
         feedbackBlock.append(note);
       }
       columns.append(feedbackBlock);
@@ -3409,8 +3625,9 @@
       return card;
     }
 
-    function renderDashboardRecent() {
+    function renderDashboardRecent(options = {}) {
       if (!recentSection || !recentStats || !recentList) return;
+      const isLoading = options.loading === true;
       // A lightweight snapshot: newest three only. The full, filterable list
       // lives on storage.html via the "View all interviews" link.
       const allInterviews = (account.interviews || []).filter(item => item && item.sample !== true);
@@ -3420,12 +3637,22 @@
         .slice(0, 3);
 
       if (allInterviews.length === 0) {
+        if (isLoading) {
+          // Keep the instant skeleton from the HTML visible until the first
+          // server sync settles, instead of hiding the whole section.
+          recentSection.classList.remove("is-hidden");
+          recentSection.setAttribute("aria-busy", "true");
+          if (howSection) howSection.classList.add("is-hidden");
+          return;
+        }
         recentSection.classList.add("is-hidden");
+        recentSection.removeAttribute("aria-busy");
         if (howSection) howSection.classList.remove("is-hidden");
         return;
       }
 
       recentSection.classList.remove("is-hidden");
+      recentSection.removeAttribute("aria-busy");
       if (howSection) howSection.classList.add("is-hidden");
 
       const finished = allInterviews.filter(interview => interview.finished).length;
@@ -3472,8 +3699,17 @@
           save();
         });
 
-        // Destructive actions live only on the full management page.
+        // Destructive actions live only on the full management page. Retake
+        // reuses the same handler as Your Interviews.
         actions.append(actionLink);
+        if (interview.finished) {
+          const retake = document.createElement("button");
+          retake.type = "button";
+          retake.className = "btn btn-secondary btn-session-action";
+          retake.textContent = "Retake";
+          retake.addEventListener("click", () => startRetake(interview, retake));
+          actions.append(retake);
+        }
         row.append(main, progress, statusWrap, actions);
         recentList.append(row);
       });
@@ -3499,6 +3735,7 @@
       }
     }
 
+    renderDashboardRecent({ loading: true });
     syncDashboardRecent();
   }
 

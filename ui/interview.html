@@ -8,14 +8,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261204">
+  <link rel="stylesheet" href="css/styles.css?v=20261208">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/voice.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261203" defer></script>
+  <script src="js/voice.js?v=20261209" defer></script>
+  <script src="js/app.js?v=20261209" defer></script>
 </head>
 <body data-page="interview">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -184,20 +184,28 @@
         <!-- Prominent Voice Recording Dock -->
         <div class="composer-voice-dock">
           <div class="voice-dock-left">
-            <button type="button" class="btn-mic-hero" id="mic-toggle-btn" aria-label="Record answer with microphone">
-              <span class="mic-icon-circle">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                  <line x1="12" y1="19" x2="12" y2="23"></line>
-                  <line x1="8" y1="23" x2="16" y2="23"></line>
+            <div class="mic-split" id="mic-split">
+              <button type="button" class="btn-mic-hero" id="mic-toggle-btn" aria-label="Record answer with microphone">
+                <span class="mic-icon-circle">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                  </svg>
+                </span>
+                <span class="mic-btn-content">
+                  <span class="mic-btn-title" id="mic-btn-label">Record Answer with Microphone</span>
+                  <span class="mic-btn-sub" id="mic-btn-sub">Click to start speech-to-text</span>
+                </span>
+              </button>
+              <button type="button" class="mic-menu-trigger" id="mic-menu-trigger" aria-label="Choose microphone" title="Choose microphone" aria-haspopup="menu" aria-controls="mic-menu" aria-expanded="false" hidden>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6"></path>
                 </svg>
-              </span>
-              <span class="mic-btn-content">
-                <span class="mic-btn-title" id="mic-btn-label">Record Answer with Microphone</span>
-                <span class="mic-btn-sub" id="mic-btn-sub">Click to start speech-to-text</span>
-              </span>
-            </button>
+              </button>
+              <div class="mic-menu" id="mic-menu" role="menu" aria-label="Choose microphone" hidden></div>
+            </div>
           </div>
           <div class="voice-dock-right">
             <div class="voice-waveform" id="voice-waveform" aria-hidden="true">
@@ -215,6 +223,7 @@
     <!-- Centered Navigation Buttons (Same Color) -->
     <div class="interview-navigation is-hidden" id="interview-navigation">
       <button type="button" class="btn is-hidden" id="prev-question-btn">← Previous Question</button>
+      <button type="button" class="btn btn-secondary" id="skip-question-btn">Skip</button>
       <button type="button" class="btn" id="next-question-btn">Next Question →</button>
     </div>
   </section>
@@ -224,10 +233,12 @@
 <!-- Confirm before saving and leaving the interview. -->
 <div class="dialog-backdrop is-hidden" id="interview-exit-modal" role="dialog" aria-modal="true" aria-labelledby="saved-title">
   <section class="saved-dialog">
-    <h1 id="saved-title">Save <span id="saved-name">this interview</span> before leaving?</h1>
+    <h1 id="saved-title">Save &ldquo;<span id="saved-name">this interview</span>&rdquo; before leaving?</h1>
     <p class="form-error" id="interview-exit-error" role="alert" hidden></p>
-    <button class="btn saved-proceed-btn" id="exit-modal-confirm-btn" type="button">Save and leave</button>
-    <button class="btn btn-secondary" id="exit-modal-cancel-btn" type="button">Keep answering</button>
+    <div class="saved-dialog-actions">
+      <button class="btn saved-proceed-btn" id="exit-modal-confirm-btn" type="button">Save and leave</button>
+      <button class="btn btn-secondary" id="exit-modal-cancel-btn" type="button">Keep answering</button>
+    </div>
   </section>
 </div>
 <noscript><p class="noscript">Enable JavaScript to save your demo answers and use the forms.</p></noscript>
