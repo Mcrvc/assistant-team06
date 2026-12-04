@@ -2741,8 +2741,55 @@
     });
   }
 
+  function starredStorageKey() {
+    const user = (account && account.username) ? account.username : "guest";
+    return `yourin:starred-questions:${user}`;
+  }
+  function getStarredQuestions() {
+    try {
+      const raw = window.localStorage.getItem(starredStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) { return []; }
+  }
+  function saveStarredQuestions(items) {
+    try {
+      window.localStorage.setItem(starredStorageKey(), JSON.stringify(items));
+    } catch (_) {}
+  }
+  function makeStarId(interviewId, questionIndex) {
+    return `${interviewId || "session"}:${questionIndex}`;
+  }
+  function isQuestionStarred(interviewId, questionIndex) {
+    const id = makeStarId(interviewId, questionIndex);
+    return getStarredQuestions().some(item => item && item.id === id);
+  }
+  function toggleStarredQuestion(entry) {
+    const items = getStarredQuestions();
+    const idx = items.findIndex(item => item && item.id === entry.id);
+    if (idx >= 0) {
+      items.splice(idx, 1);
+      saveStarredQuestions(items);
+      return false;
+    }
+    items.unshift(entry);
+    saveStarredQuestions(items);
+    return true;
+  }
+
   if (page === "storage") {
     const listContainer = $("#interview-list");
+    const starredContainer = $("#starred-list");
+    const retakeModal = $("#retake-modal");
+    const retakeModalClose = $("#retake-modal-close");
+    const retakeModalCancel = $("#retake-modal-cancel");
+    const retakeModalForm = $("#retake-modal-form");
+    const retakeModalQuestion = $("#retake-modal-question");
+    const retakeModalPrevAnswer = $("#retake-modal-prev-answer");
+    const retakeModalFeedback = $("#retake-modal-feedback");
+    const retakeModalTip = $("#retake-modal-tip");
+    const retakeModalInput = $("#retake-modal-input");
+    let activeRetakeStarId = null;
     const emptyContainer = $("#storage-empty");
     const noResultsContainer = $("#storage-no-results");
     const clearFiltersBtn = $("#storage-clear-filters");
@@ -2750,7 +2797,7 @@
     const filterPills = $$(".filter-pill[data-status-filter]");
     const gridHead = $(".storage-grid-head");
     let searchTerm = "";
-    let statusFilter = "all";
+    let statusFilter = window.location.hash === "#starred" ? "starred" : "all";
     // Demo entries never count as cached data: if only those exist, treat the
     // page as empty so the loading overlay and error feedback stay visible.
     const hasCached = Array.isArray(account.interviews) &&
@@ -2795,8 +2842,252 @@
       });
     }
 
+    function openRetakeModal(starItem) {
+      if (!retakeModal || !starItem) return;
+      activeRetakeStarId = starItem.id;
+      if (retakeModalQuestion) retakeModalQuestion.textContent = starItem.question || "";
+      if (retakeModalPrevAnswer) retakeModalPrevAnswer.textContent = starItem.answer || "No answer provided.";
+      if (retakeModalFeedback) retakeModalFeedback.textContent = starItem.feedback || "No feedback recorded.";
+      if (retakeModalTip) {
+        if (starItem.improvementTip) {
+          retakeModalTip.textContent = `Yori's tip: ${starItem.improvementTip}`;
+          retakeModalTip.classList.remove("is-hidden");
+        } else {
+          retakeModalTip.classList.add("is-hidden");
+        }
+      }
+      if (retakeModalInput) retakeModalInput.value = starItem.practiceAnswer || "";
+      retakeModal.classList.remove("is-hidden");
+      retakeModalInput?.focus();
+    }
+
+    function closeRetakeModal() {
+      activeRetakeStarId = null;
+      retakeModal?.classList.add("is-hidden");
+    }
+
+    retakeModalClose?.addEventListener("click", closeRetakeModal);
+    retakeModalCancel?.addEventListener("click", closeRetakeModal);
+    retakeModal?.addEventListener("click", event => {
+      if (event.target === retakeModal) closeRetakeModal();
+    });
+    retakeModalForm?.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!activeRetakeStarId || !retakeModalInput) return;
+      const nextText = retakeModalInput.value.trim();
+      if (!nextText) return;
+      const items = getStarredQuestions();
+      const target = items.find(entry => entry && entry.id === activeRetakeStarId);
+      if (target) {
+        target.practiceAnswer = nextText;
+        target.practicedAt = new Date().toISOString();
+        saveStarredQuestions(items);
+      }
+      closeRetakeModal();
+      renderStarredQuestions();
+    });
+
+    function renderStarredQuestions() {
+      if (!starredContainer) return;
+      listContainer.classList.add("is-hidden");
+      if (gridHead) gridHead.classList.add("is-hidden");
+      if (emptyContainer) emptyContainer.classList.add("is-hidden");
+      starredContainer.classList.remove("is-hidden");
+      const openGroups = new Set(
+        [...starredContainer.querySelectorAll("details.starred-group[open]")]
+          .map(el => el.dataset.groupKey)
+      );
+      starredContainer.replaceChildren();
+
+      const term = searchTerm.trim().toLowerCase();
+      const allStarred = getStarredQuestions();
+      const visibleStarred = allStarred.filter(item => {
+        if (!term) return true;
+        return (item.question || "").toLowerCase().includes(term) ||
+          (item.interviewName || "").toLowerCase().includes(term);
+      });
+
+      if (noResultsContainer) {
+        noResultsContainer.classList.toggle("is-hidden", visibleStarred.length > 0);
+      }
+      if (visibleStarred.length === 0) {
+        if (allStarred.length === 0) {
+          const emptyCard = document.createElement("div");
+          emptyCard.className = "starred-card";
+          emptyCard.innerHTML = "<p class=\"starred-card-question\">No starred questions yet.</p><p style=\"margin:0;color:#5b7276;font-size:14px;\">Open any completed interview report and click <strong>☆ Star</strong> on a question to save it here for review or quick practice.</p>";
+          starredContainer.append(emptyCard);
+          if (noResultsContainer) noResultsContainer.classList.add("is-hidden");
+        }
+        return;
+      }
+
+      const groups = new Map();
+      visibleStarred.forEach(item => {
+        const key = item.interviewId || item.interviewName || "session";
+        if (!groups.has(key)) {
+          groups.set(key, { name: item.interviewName || "Interview", items: [] });
+        }
+        groups.get(key).items.push(item);
+      });
+
+      groups.forEach((group, key) => {
+        const details = document.createElement("details");
+        details.className = "starred-group";
+        details.dataset.groupKey = key;
+        if (term || openGroups.has(key)) details.open = true;
+
+        const summary = document.createElement("summary");
+        summary.className = "starred-group-summary";
+
+        const left = document.createElement("div");
+        left.className = "starred-group-left";
+        const icon = document.createElement("span");
+        icon.className = "starred-group-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = "★";
+        const name = document.createElement("span");
+        name.className = "starred-group-name";
+        name.textContent = group.name;
+        const countBadge = document.createElement("span");
+        countBadge.className = "starred-group-count";
+        const n = group.items.length;
+        countBadge.textContent = `${n} ${n === 1 ? "question" : "questions"}`;
+        left.append(icon, name, countBadge);
+
+        const chevron = document.createElement("span");
+        chevron.className = "starred-group-chevron";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.innerHTML = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>";
+
+        summary.append(left, chevron);
+        details.append(summary);
+
+        const qList = document.createElement("div");
+        qList.className = "starred-group-questions";
+
+        group.items
+          .slice()
+          .sort((a, b) => (a.questionIndex ?? 0) - (b.questionIndex ?? 0))
+          .forEach(item => {
+            const qDetails = document.createElement("details");
+            qDetails.className = "starred-q-item";
+
+            const qSummary = document.createElement("summary");
+            qSummary.className = "starred-q-summary";
+
+            const qLeft = document.createElement("div");
+            qLeft.className = "starred-q-left";
+            const qNum = document.createElement("span");
+            qNum.className = "starred-q-num";
+            qNum.textContent = `Q${(item.questionIndex ?? 0) + 1}`;
+            const qText = document.createElement("span");
+            qText.className = "starred-q-title";
+            qText.textContent = item.question || "";
+            qLeft.append(qNum, qText);
+
+            const qActions = document.createElement("div");
+            qActions.className = "starred-card-actions";
+            if (item.label) {
+              const labelBadge = document.createElement("span");
+              labelBadge.className = `feedback-eval-badge ${item.label === "Good" ? "is-good" : "is-improve"}`;
+              labelBadge.textContent = item.label;
+              qActions.append(labelBadge);
+            }
+
+            const retakeBtn = document.createElement("button");
+            retakeBtn.type = "button";
+            retakeBtn.className = "btn btn-primary btn-session-action";
+            retakeBtn.textContent = "Retake";
+            retakeBtn.addEventListener("click", event => {
+              event.preventDefault();
+              event.stopPropagation();
+              openRetakeModal(item);
+            });
+
+            const unstarBtn = document.createElement("button");
+            unstarBtn.type = "button";
+            unstarBtn.className = "btn-star-question is-starred";
+            unstarBtn.textContent = "★ Unstar";
+            unstarBtn.addEventListener("click", event => {
+              event.preventDefault();
+              event.stopPropagation();
+              toggleStarredQuestion(item);
+              renderStarredQuestions();
+            });
+
+            qActions.append(retakeBtn, unstarBtn);
+            qSummary.append(qLeft, qActions);
+
+            const detailBody = document.createElement("div");
+            detailBody.className = "starred-q-detail";
+
+            const grid = document.createElement("div");
+            grid.className = "starred-card-grid";
+
+            const ansBox = document.createElement("div");
+            ansBox.className = "starred-box";
+            const ansLabel = document.createElement("span");
+            ansLabel.className = "starred-box-label";
+            ansLabel.textContent = "Your Answer";
+            const ansText = document.createElement("p");
+            ansText.textContent = item.answer || "No answer provided.";
+            ansBox.append(ansLabel, ansText);
+
+            const fbBox = document.createElement("div");
+            fbBox.className = "starred-box starred-box--teal";
+            const fbLabel = document.createElement("span");
+            fbLabel.className = "starred-box-label";
+            fbLabel.textContent = "Yori's Feedback & Tip";
+            const fbText = document.createElement("p");
+            fbText.textContent = item.feedback || "No feedback recorded.";
+            fbBox.append(fbLabel, fbText);
+            if (item.improvementTip) {
+              const tipText = document.createElement("p");
+              tipText.style.marginTop = "8px";
+              tipText.style.color = "#0f5c58";
+              tipText.style.fontWeight = "500";
+              tipText.textContent = `Tip: ${item.improvementTip}`;
+              fbBox.append(tipText);
+            }
+
+            grid.append(ansBox, fbBox);
+            detailBody.append(grid);
+
+            if (item.practiceAnswer) {
+              const practiceBox = document.createElement("div");
+              practiceBox.className = "starred-practice-box";
+              const pLabel = document.createElement("span");
+              pLabel.className = "starred-box-label";
+              pLabel.textContent = "Latest Practice Answer";
+              const pText = document.createElement("p");
+              pText.style.margin = "0";
+              pText.style.fontSize = "13.5px";
+              pText.style.lineHeight = "1.6";
+              pText.style.color = "#334155";
+              pText.style.whiteSpace = "pre-wrap";
+              pText.textContent = item.practiceAnswer;
+              practiceBox.append(pLabel, pText);
+              detailBody.append(practiceBox);
+            }
+
+            qDetails.append(qSummary, detailBody);
+            qList.append(qDetails);
+          });
+
+        details.append(qList);
+        starredContainer.append(details);
+      });
+    }
+
     function renderInterviews() {
-      const signature = historySignature(account.interviews);
+      if (statusFilter === "starred") {
+        renderedHistorySignature = null;
+        renderStarredQuestions();
+        return;
+      }
+      if (starredContainer) starredContainer.classList.add("is-hidden");
+      listContainer.classList.remove("is-hidden");
+      const signature = `${statusFilter}::${searchTerm}::${historySignature(account.interviews)}`;
       if (signature === renderedHistorySignature) return;
       renderedHistorySignature = signature;
       const openGroups = new Map([...listContainer.querySelectorAll("details[data-group-id]")]
@@ -3187,12 +3478,19 @@
       return report.items.find(entry => entry && entry.question_index === index) || report.items[index] || null;
     }
 
+    function updateReportStarredCount() {
+      const countEl = $("#report-starred-count");
+      if (countEl) countEl.textContent = String(getStarredQuestions().length);
+    }
+
     function createReportCard(interview, report, index) {
       const card = document.createElement("article");
       card.className = "panel report-card";
 
       const question = document.createElement("div");
       question.className = "report-question";
+      const questionLeft = document.createElement("div");
+      questionLeft.className = "report-question-left";
       const number = document.createElement("span");
       number.className = "question-number";
       number.textContent = String(index + 1).padStart(2, "0");
@@ -3200,9 +3498,50 @@
       const questionTitle = document.createElement("h2");
       questionTitle.textContent = `Question ${index + 1}`;
       const questionCopy = document.createElement("p");
-      questionCopy.textContent = questionTextAt(interview, index) || "Question details are not available.";
+      const qText = questionTextAt(interview, index) || "Question details are not available.";
+      questionCopy.textContent = qText;
       questionBody.append(questionTitle, questionCopy);
-      question.append(number, questionBody);
+      questionLeft.append(number, questionBody);
+
+      const item = reportItemAt(report, index);
+      const label = item && typeof item.label === "string" ? item.label : "";
+      const answerText = (Array.isArray(interview.answers) && interview.answers[index])
+        ? interview.answers[index]
+        : "No answer provided.";
+      const feedbackText = item && typeof item.feedback === "string"
+        ? item.feedback
+        : (interview.finished
+          ? "No feedback was returned for this answer."
+          : "This answer has not been graded yet.");
+      const tipText = item?.improvement_tip || "";
+
+      const starBtn = document.createElement("button");
+      starBtn.type = "button";
+      starBtn.className = "btn-star-question";
+      function syncStarButton(starred) {
+        starBtn.classList.toggle("is-starred", starred);
+        starBtn.setAttribute("aria-pressed", String(starred));
+        starBtn.textContent = starred ? "★ Starred" : "☆ Star";
+      }
+      syncStarButton(isQuestionStarred(interview.id, index));
+      starBtn.addEventListener("click", () => {
+        const nowStarred = toggleStarredQuestion({
+          id: makeStarId(interview.id, index),
+          interviewId: interview.id,
+          interviewName: interview.name || "Interview",
+          questionIndex: index,
+          question: qText,
+          answer: answerText,
+          feedback: feedbackText,
+          label,
+          improvementTip: tipText,
+          savedAt: new Date().toISOString()
+        });
+        syncStarButton(nowStarred);
+        updateReportStarredCount();
+      });
+
+      question.append(questionLeft, starBtn);
 
       const columns = document.createElement("div");
       columns.className = "report-columns";
@@ -3216,9 +3555,7 @@
       answerHeader.append(answerTitle);
       const answerCopy = document.createElement("p");
       answerCopy.className = "preserve-lines";
-      answerCopy.textContent = (Array.isArray(interview.answers) && interview.answers[index])
-        ? interview.answers[index]
-        : "No answer provided.";
+      answerCopy.textContent = answerText;
       answerBlock.append(answerHeader, answerCopy);
 
       const feedbackBlock = document.createElement("section");
@@ -3229,8 +3566,6 @@
       feedbackTitle.textContent = "Our Feedback";
       const badge = document.createElement("span");
       badge.className = "feedback-eval-badge";
-      const item = reportItemAt(report, index);
-      const label = item && typeof item.label === "string" ? item.label : "";
       badge.textContent = item ? (label || "Graded") : "Not graded";
       if (label === "Good") badge.classList.add("is-good");
       else if (label === "Unanswered") badge.classList.add("is-pending");
@@ -3238,11 +3573,7 @@
       else badge.classList.add("is-pending");
       feedbackHeader.append(feedbackTitle, badge);
       const feedbackCopy = document.createElement("p");
-      feedbackCopy.textContent = item && typeof item.feedback === "string"
-        ? item.feedback
-        : (interview.finished
-          ? "No feedback was returned for this answer."
-          : "This answer has not been graded yet.");
+      feedbackCopy.textContent = feedbackText;
       feedbackBlock.append(feedbackHeader, feedbackCopy);
       if (item?.label === "Needs Improvement" && item.improvement_tip) {
         const coaching = document.createElement("section");
@@ -3383,6 +3714,7 @@
       for (let index = 0; index < questionCount; index += 1) {
         cardsContainer.append(createReportCard(interview, report, index));
       }
+      updateReportStarredCount();
 
       const nameElement = $("#report-name");
       if (nameElement) nameElement.textContent = interview.name || "Interview report";

@@ -259,12 +259,45 @@
     show(DEMOS[demo]);
   }
 
+  function initSmartHeader() {
+    const header = document.querySelector(".site-header");
+    if (!header) return;
+    let lastY = window.scrollY || 0;
+    let ticking = false;
+    function update() {
+      const y = window.scrollY || 0;
+      if (y <= 16) {
+        header.classList.remove("is-scrolled", "is-bar-hidden");
+      } else {
+        header.classList.add("is-scrolled");
+        if (y > lastY + 6 && y > 80) {
+          header.classList.add("is-bar-hidden");
+        } else if (y < lastY - 6) {
+          header.classList.remove("is-bar-hidden");
+        }
+      }
+      lastY = y;
+      ticking = false;
+    }
+    window.addEventListener("scroll", () => {
+      if (!ticking) {
+        window.requestAnimationFrame(update);
+        ticking = true;
+      }
+    }, { passive: true });
+  }
+
   window.YourinUI = window.YourinUI || {};
   window.YourinUI.loading = { show, hide, update, isVisible };
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initDemo, { once: true });
-  } else {
+  function initAll() {
     initDemo();
+    initSmartHeader();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initAll, { once: true });
+  } else {
+    initAll();
   }
 })();
