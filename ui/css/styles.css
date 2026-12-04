@@ -2010,6 +2010,7 @@ html { scroll-behavior: smooth; }
   transition: all 0.15s ease;
 }
 .storage-row-card:hover .btn-session-rename,
+.interview-attempt-group > summary:hover .btn-session-rename,
 .btn-session-rename:focus-visible {
   opacity: 1;
 }

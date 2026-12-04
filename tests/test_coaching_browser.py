@@ -119,3 +119,28 @@ def test_continued_interview_does_not_ask_for_name(browser_page, website):
             expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
     finish(page, None)
     expect(page.locator("#report-name")).to_contain_text("Python intern")
+
+
+def test_rename_single_and_grouped_interviews_in_storage(browser_page, website):
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    for index in range(3):
+        page.locator("#answer").fill(ANSWERS[index])
+        page.locator("#next-question-btn").click()
+    finish(page, "Original Single")
+    page.goto(website + "/storage.html")
+    page.locator(".storage-row-card .btn-session-rename").first.click()
+    editor = page.locator(".session-rename-input")
+    editor.fill("Renamed Single")
+    editor.press("Enter")
+    expect(page.locator(".storage-row-card .session-title").first).to_have_text("Renamed Single")
+
+    page.get_by_role("button", name="Retake", exact=True).click()
+    page.wait_for_url("**/interview.html?id=*")
+    page.goto(website + "/storage.html")
+    group = page.locator("details.interview-attempt-group")
+    group.locator("summary .btn-session-rename").click()
+    group_editor = group.locator("summary .session-rename-input")
+    group_editor.fill("Renamed Group")
+    group_editor.press("Enter")
+    expect(group.locator(".attempt-group-name")).to_have_text("Renamed Group")

@@ -2832,6 +2832,129 @@
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(item);
       }
+      function createRenameButton(label, onClick) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-session-rename";
+        btn.title = "Edit interview name";
+        btn.setAttribute("aria-label", `Edit name for ${label}`);
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+        btn.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          onClick();
+        });
+        return btn;
+      }
+
+      function attachInlineRename(host, targetInterview, trailingNodes = []) {
+        host.replaceChildren();
+        const editor = document.createElement("div");
+        editor.className = "session-rename-editor";
+        editor.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "session-rename-input";
+        input.value = targetInterview.name;
+        input.maxLength = 80;
+        input.setAttribute("aria-label", "Interview name");
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn-rename-confirm";
+        saveBtn.title = "Save name";
+        saveBtn.setAttribute("aria-label", "Save interview name");
+        saveBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn-rename-cancel";
+        cancelBtn.title = "Cancel";
+        cancelBtn.setAttribute("aria-label", "Cancel editing name");
+        cancelBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
+
+        let closed = false;
+        async function commitRename() {
+          if (closed) return;
+          closed = true;
+          const newName = input.value.trim();
+          if (!newName || newName === String(targetInterview.name || "").trim()) {
+            renderInterviews();
+            return;
+          }
+          if (targetInterview.server === true && targetInterview.id) {
+            input.disabled = true;
+            saveBtn.disabled = true;
+            cancelBtn.disabled = true;
+            const result = await api.request(`/api/interviews/${encodeURIComponent(targetInterview.id)}`, {
+              method: "PATCH",
+              body: JSON.stringify({ name: newName }),
+              loading: false
+            });
+            if (!result.ok || !result.data) {
+              if (!window.YourinErrors?.handleStatus) {
+                window.YourinErrors?.showToast?.("Unable to rename this interview.", { type: "error" });
+              }
+              renderInterviews();
+              return;
+            }
+            const savedName = typeof result.data.name === "string" && result.data.name.trim()
+              ? result.data.name.trim()
+              : newName;
+            targetInterview.name = savedName;
+            if (Number.isInteger(result.data.revision)) {
+              targetInterview.revision = result.data.revision;
+            }
+            account.interviews.forEach(item => {
+              if (item && item.rootInterviewId === targetInterview.id && item.id !== targetInterview.id) {
+                item.name = `${savedName.slice(0, 150)} (Attempt ${item.attemptNumber || 1})`;
+              }
+            });
+          } else {
+            targetInterview.name = newName;
+          }
+          save();
+          renderInterviews();
+        }
+
+        function cancelRename() {
+          if (closed) return;
+          closed = true;
+          renderInterviews();
+        }
+
+        saveBtn.addEventListener("mousedown", e => e.preventDefault());
+        saveBtn.addEventListener("click", commitRename);
+
+        cancelBtn.addEventListener("mousedown", e => e.preventDefault());
+        cancelBtn.addEventListener("click", cancelRename);
+
+        input.addEventListener("keydown", e => {
+          if (e.key === " ") {
+            e.stopPropagation();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            commitRename();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelRename();
+          }
+        });
+
+        input.addEventListener("blur", commitRename);
+
+        editor.append(input, saveBtn, cancelBtn);
+        host.append(editor, ...trailingNodes);
+        input.focus();
+        input.select();
+      }
+
       const groupContainers = new Map();
       for (const [key, attempts] of groups) {
         const container = document.createElement(attempts.length > 1 ? "details" : "div");
@@ -2850,7 +2973,10 @@
           chevron.className = "attempt-chevron";
           chevron.setAttribute("aria-hidden", "true");
           chevron.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
-          summary.append(groupName, count, chevron);
+          const groupEditBtn = createRenameButton(root.name, () => {
+            attachInlineRename(summary, root, [count, chevron]);
+          });
+          summary.append(groupName, groupEditBtn, count, chevron);
           container.append(summary);
           container.open = openGroups.has(key) ? openGroups.get(key) : attempts.some(x => x.id === account.activeId);
         }
@@ -2865,7 +2991,7 @@
         row.className = "storage-row-card";
         if (isNested) row.classList.add("is-nested");
 
-        // Col 1: Name (inline editable)
+        // Col 1: Name (inline editable for single interviews; grouped interviews rename at the group header)
         const colName = document.createElement("div");
         colName.className = "col-name-wrap";
 
@@ -2874,85 +3000,12 @@
         title.textContent = isNested ? `Attempt ${interview.attemptNumber || 1}` : interview.name;
         if (isNested) title.title = interview.name;
 
-        const editBtn = document.createElement("button");
-        editBtn.type = "button";
-        editBtn.className = "btn-session-rename";
-        editBtn.title = "Edit interview name";
-        editBtn.setAttribute("aria-label", `Edit name for ${interview.name}`);
-        editBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
-
-        function openRenameEditor() {
-          colName.replaceChildren();
-          const editor = document.createElement("div");
-          editor.className = "session-rename-editor";
-
-          const input = document.createElement("input");
-          input.type = "text";
-          input.className = "session-rename-input";
-          input.value = interview.name;
-          input.maxLength = 80;
-          input.setAttribute("aria-label", "Interview name");
-
-          const saveBtn = document.createElement("button");
-          saveBtn.type = "button";
-          saveBtn.className = "btn-rename-confirm";
-          saveBtn.title = "Save name";
-          saveBtn.setAttribute("aria-label", "Save interview name");
-          saveBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-
-          const cancelBtn = document.createElement("button");
-          cancelBtn.type = "button";
-          cancelBtn.className = "btn-rename-cancel";
-          cancelBtn.title = "Cancel";
-          cancelBtn.setAttribute("aria-label", "Cancel editing name");
-          cancelBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
-
-          let closed = false;
-          function commitRename() {
-            if (closed) return;
-            closed = true;
-            const newName = input.value.trim();
-            if (newName) {
-              interview.name = newName;
-              save();
-            }
-            renderInterviews();
-          }
-
-          function cancelRename() {
-            if (closed) return;
-            closed = true;
-            renderInterviews();
-          }
-
-          saveBtn.addEventListener("mousedown", e => e.preventDefault());
-          saveBtn.addEventListener("click", commitRename);
-
-          cancelBtn.addEventListener("mousedown", e => e.preventDefault());
-          cancelBtn.addEventListener("click", cancelRename);
-
-          input.addEventListener("keydown", e => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitRename();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              cancelRename();
-            }
+        if (!isNested) {
+          const editBtn = createRenameButton(interview.name, () => {
+            attachInlineRename(colName, interview);
           });
-
-          input.addEventListener("blur", commitRename);
-
-          editor.append(input, saveBtn, cancelBtn);
-          colName.append(editor);
-          input.focus();
-          input.select();
-        }
-
-        if (interview.server !== true) {
           title.title = "Click to rename";
-          title.addEventListener("click", openRenameEditor);
-          editBtn.addEventListener("click", openRenameEditor);
+          title.addEventListener("click", () => attachInlineRename(colName, interview));
           colName.append(title, editBtn);
         } else {
           colName.append(title);
@@ -3739,9 +3792,17 @@
         });
 
         // Destructive actions live only on the full management page. Retake
-        // reuses the same handler as Your Interviews.
+        // follows the same group eligibility rule as Your Interviews.
         actions.append(actionLink);
-        if (interview.finished) {
+        const groupKey = interview.rootInterviewId || interview.id;
+        const siblings = allInterviews.filter(item => (item.rootInterviewId || item.id) === groupKey);
+        const hasUnfinished = siblings.some(item => item.finished !== true);
+        const latestFinished = siblings
+          .filter(item => item.finished === true)
+          .slice()
+          .sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1) ||
+            interviewSortTime(b) - interviewSortTime(a))[0];
+        if (interview.finished === true && !hasUnfinished && latestFinished?.id === interview.id) {
           const retake = document.createElement("button");
           retake.type = "button";
           retake.className = "btn btn-secondary btn-session-action";
