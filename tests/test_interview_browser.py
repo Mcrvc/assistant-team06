@@ -166,7 +166,7 @@ def test_playtest_interview_report_and_history(browser_page, website):
             expect(page.locator("#question-badge")).to_have_text("3 of 3")
         page.locator("#answer").fill(answer)
         page.locator("#next-question-btn").click()
-    page.wait_for_url("**/done-interview.html")
+    page.wait_for_url("**/done-interview.html*")
     page.locator("#interview-name").fill("Playtest report")
     page.locator('#done-form button[type="submit"]').click()
     page.wait_for_url("**/report.html")

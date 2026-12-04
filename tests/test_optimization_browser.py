@@ -70,7 +70,7 @@ def test_fresh_interview_and_explicit_report_do_not_load_duplicates(browser_page
         page.locator("#skip-question-btn").click()
         if index < 2:
             expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
-    page.wait_for_url("**/done-interview.html")
+    page.wait_for_url("**/done-interview.html*")
     page.locator('#done-form button[type="submit"]').click()
     # The test clears all cache on navigation, so open the report by its URL ID.
     page.wait_for_url("**/report.html")
@@ -173,7 +173,7 @@ def test_history_sync_keeps_open_group_and_skips_identical_render(browser_page, 
         page.locator("#skip-question-btn").click()
         if index < 2:
             expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
-    page.wait_for_url("**/done-interview.html")
+    page.wait_for_url("**/done-interview.html*")
     page.locator('#done-form button[type="submit"]').click()
     page.wait_for_url("**/report.html")
     expect(page.locator("#report-cards > article")).to_have_count(3)

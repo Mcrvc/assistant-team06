@@ -474,6 +474,7 @@
       rootInterviewId: view?.root_interview_id || null,
       parentInterviewId: view?.parent_interview_id || null,
       attemptNumber: view?.attempt_number || 1,
+      wasInterrupted: Boolean(view?.was_interrupted || view?.status === "interrupted" || existing?.wasInterrupted),
       name: typeof view?.name === "string" && view.name.trim()
         ? view.name.slice(0, 200)
         : (existing?.name || "Interview"),
@@ -1530,7 +1531,7 @@
         renderStep(from + 1);
       } else {
         save();
-        go("done-interview.html");
+        go(interview.server && interview.id ? `done-interview.html?id=${encodeURIComponent(interview.id)}` : "done-interview.html");
       }
     }
 
@@ -1559,6 +1560,9 @@
       const draftSource = options.draftSource || target;
       if (typeof view.name === "string" && view.name.trim()) target.name = view.name.trim();
       if (typeof view.status === "string") target.status = view.status;
+      if (view.was_interrupted === true || view.status === "interrupted") target.wasInterrupted = true;
+      if (view.root_interview_id) target.rootInterviewId = view.root_interview_id;
+      if (Number.isInteger(view.attempt_number)) target.attemptNumber = view.attempt_number;
       if (Number.isInteger(view.revision)) target.revision = view.revision;
       if (Number.isInteger(view.current_question)) target.currentQuestion = view.current_question;
       if (Array.isArray(view.questions)) {
@@ -2534,22 +2538,57 @@
   }
 
   if (page === "done-interview") {
-    // A retake already has its "<name> (Attempt N)" name, so do not ask again.
+    let requestedDoneId = null;
+    try {
+      requestedDoneId = new URLSearchParams(window.location.search).get("id");
+    } catch (_) {}
+    let initialInterview = requestedDoneId
+      ? account.interviews.find(item => item.id === requestedDoneId)
+      : activeInterview();
+    const lookupId = requestedDoneId || initialInterview?.id || account.activeId;
+    if (lookupId && (!initialInterview || initialInterview.server === true)) {
+      try {
+        const fetched = await api.request(`/api/interviews/${encodeURIComponent(lookupId)}`, {
+          loading: false,
+          notify: false
+        });
+        if (fetched.ok && fetched.data && fetched.data.id) {
+          initialInterview = serverInterviewFromView(fetched.data, initialInterview || null);
+          const idx = account.interviews.findIndex(item => item.id === initialInterview.id);
+          if (idx >= 0) account.interviews[idx] = initialInterview;
+          else account.interviews.unshift(initialInterview);
+          account.activeId = initialInterview.id;
+          save();
+        }
+      } catch (_) { /* fall back to local cache */ }
+    } else if (initialInterview && account.activeId !== initialInterview.id) {
+      account.activeId = initialInterview.id;
+      save();
+    }
+
+    // Both retakes and continued (previously interrupted) interviews already have
+    // a saved name, so do not ask the candidate to name them again.
     const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
+    const isResumed = item => Boolean(item && (item.wasInterrupted || item.status === "interrupted"));
+    const shouldSkipNaming = item => isRetake(item) || isResumed(item);
     const nameField = $("#interview-name")?.closest(".field");
-    if (isRetake(activeInterview()) && nameField) {
+    if (shouldSkipNaming(initialInterview) && nameField) {
       nameField.hidden = true;
       const note = document.createElement("p");
       note.className = "retake-name-note";
-      note.textContent = `Saved as "${activeInterview().name}". No new name needed for a retake.`;
+      note.textContent = isRetake(initialInterview)
+        ? `Saved as "${initialInterview.name}". No new name needed for a retake.`
+        : `Saved as "${initialInterview.name}". No new name needed when continuing.`;
       nameField.after(note);
     }
     $("#done-form").addEventListener("submit", async event => {
       event.preventDefault();
-      let interview = activeInterview();
-      if (!interview && account.activeId) {
+      let interview = requestedDoneId
+        ? account.interviews.find(item => item.id === requestedDoneId)
+        : activeInterview();
+      if (!interview && lookupId) {
         try {
-          const recovered = await api.request(`/api/interviews/${encodeURIComponent(account.activeId)}`, {
+          const recovered = await api.request(`/api/interviews/${encodeURIComponent(lookupId)}`, {
             loading: false,
             notify: false
           });
@@ -2569,10 +2608,10 @@
         return;
       }
 
-      const retake = isRetake(interview);
-      const name = retake ? "" : $("#interview-name").value.trim();
+      const skipNaming = shouldSkipNaming(interview);
+      const name = skipNaming ? "" : $("#interview-name").value.trim();
       const targetName = (name || interview.name || "New Interview").slice(0, 200);
-      if (!retake && account.interviews.some(item =>
+      if (!skipNaming && account.interviews.some(item =>
         item && item.id !== interview.id
         && String(item.name || "").trim().toLowerCase() === targetName.trim().toLowerCase()
       )) {

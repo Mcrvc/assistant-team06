@@ -180,7 +180,7 @@ def test_follow_up_browser_round_trip(browser_page, website, monkeypatch):
     expect(page.locator("#question-badge")).to_have_text("3 of 3")
     page.locator("#answer").fill(ANSWERS[2])
     page.locator("#next-question-btn").click()
-    page.wait_for_url("**/done-interview.html")
+    page.wait_for_url("**/done-interview.html*")
     page.locator("#interview-name").fill("Follow-up round trip")
     page.locator('#done-form button[type="submit"]').click()
     page.wait_for_url("**/report.html")

@@ -7,7 +7,7 @@ pytestmark = pytest.mark.slow
 
 
 def finish(page, name):
-    page.wait_for_url("**/done-interview.html")
+    page.wait_for_url("**/done-interview.html*")
     if name is None:  # retake: the name field is hidden, the automatic name is kept
         page.locator("#interview-name").wait_for(state="hidden")
     else:
@@ -100,3 +100,22 @@ def test_loading_tips_rotate_without_network_requests(browser_page, website):
     assert tip.inner_text() != first
     page.evaluate("YourinUI.loading.hide()")
     expect(page.locator(".loading-overlay")).to_be_hidden()
+
+
+def test_continued_interview_does_not_ask_for_name(browser_page, website):
+    page, expect = browser_page
+    start_interview(page, expect, website)
+    interview_id = page.url.split("?id=")[1]
+    page.locator("#answer").fill(ANSWERS[0])
+    page.locator('.site-header a[data-nav="storage"]').click()
+    page.get_by_role("button", name="Save and leave", exact=True).click()
+    page.wait_for_url("**/storage.html")
+    page.get_by_role("link", name="Continue", exact=True).click()
+    page.wait_for_url("**/interview.html?id=" + interview_id)
+    for index in range(3):
+        page.locator("#answer").fill(ANSWERS[index])
+        page.locator("#next-question-btn").click()
+        if index < 2:
+            expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, None)
+    expect(page.locator("#report-name")).to_contain_text("Python intern")
