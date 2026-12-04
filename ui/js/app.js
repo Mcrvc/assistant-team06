@@ -3097,7 +3097,9 @@
           if (historySignature(nextInterviews) !== historySignature(account.interviews)) {
             account.interviews = nextInterviews;
             save();
-            renderInterviews();
+            if (!listContainer.querySelector(".session-rename-editor")) {
+              renderInterviews();
+            }
           }
         }
       } catch (_) { /* keep local cache if the API is unavailable */ }
@@ -3379,7 +3381,7 @@
       });
     }
 
-    function renderInterviews() {
+    function renderInterviews(force = false) {
       if (statusFilter === "starred") {
         renderedHistorySignature = null;
         renderStarredQuestions();
@@ -3388,7 +3390,7 @@
       if (starredContainer) starredContainer.classList.add("is-hidden");
       listContainer.classList.remove("is-hidden");
       const signature = `${statusFilter}::${searchTerm}::${historySignature(account.interviews)}`;
-      if (signature === renderedHistorySignature) return;
+      if (!force && signature === renderedHistorySignature) return;
       renderedHistorySignature = signature;
       const openGroups = new Map([...listContainer.querySelectorAll("details[data-group-id]")]
         .map(group => [group.dataset.groupId, group.open]));
@@ -3461,70 +3463,67 @@
         saveBtn.setAttribute("aria-label", "Save interview name");
         saveBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 
-        const cancelBtn = document.createElement("button");
-        cancelBtn.type = "button";
-        cancelBtn.className = "btn-rename-cancel";
-        cancelBtn.title = "Cancel";
-        cancelBtn.setAttribute("aria-label", "Cancel editing name");
-        cancelBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
-
         let closed = false;
+        function applyNameToState(nameValue) {
+          targetInterview.name = nameValue;
+          account.interviews.forEach(item => {
+            if (item && item.rootInterviewId === targetInterview.id && item.id !== targetInterview.id) {
+              item.name = `${nameValue.slice(0, 150)} (Attempt ${item.attemptNumber || 1})`;
+            }
+          });
+          syncStarredRename(targetInterview, nameValue);
+        }
+
         async function commitRename() {
           if (closed) return;
           closed = true;
+          const previousName = String(targetInterview.name || "");
           const newName = input.value.trim();
-          if (!newName || newName === String(targetInterview.name || "").trim()) {
-            renderInterviews();
+          if (!newName || newName === previousName.trim()) {
+            renderInterviews(true);
             return;
           }
+          // Apply optimistically so the UI updates immediately without waiting for network round-trips.
+          applyNameToState(newName);
+          save();
+          renderInterviews(true);
           if (targetInterview.server === true && targetInterview.id) {
-            input.disabled = true;
-            saveBtn.disabled = true;
-            cancelBtn.disabled = true;
             const result = await api.request(`/api/interviews/${encodeURIComponent(targetInterview.id)}`, {
               method: "PATCH",
               body: JSON.stringify({ name: newName }),
               loading: false
             });
             if (!result.ok || !result.data) {
+              applyNameToState(previousName);
+              save();
+              renderInterviews(true);
               if (!window.YourinErrors?.handleStatus) {
                 window.YourinErrors?.showToast?.("Unable to rename this interview.", { type: "error" });
               }
-              renderInterviews();
               return;
             }
             const savedName = typeof result.data.name === "string" && result.data.name.trim()
               ? result.data.name.trim()
               : newName;
-            targetInterview.name = savedName;
+            if (savedName !== newName) {
+              applyNameToState(savedName);
+            }
             if (Number.isInteger(result.data.revision)) {
               targetInterview.revision = result.data.revision;
             }
-            account.interviews.forEach(item => {
-              if (item && item.rootInterviewId === targetInterview.id && item.id !== targetInterview.id) {
-                item.name = `${savedName.slice(0, 150)} (Attempt ${item.attemptNumber || 1})`;
-              }
-            });
-            syncStarredRename(targetInterview, savedName);
-          } else {
-            targetInterview.name = newName;
-            syncStarredRename(targetInterview, newName);
+            save();
+            renderInterviews(true);
           }
-          save();
-          renderInterviews();
         }
 
         function cancelRename() {
           if (closed) return;
           closed = true;
-          renderInterviews();
+          renderInterviews(true);
         }
 
         saveBtn.addEventListener("mousedown", e => e.preventDefault());
         saveBtn.addEventListener("click", commitRename);
-
-        cancelBtn.addEventListener("mousedown", e => e.preventDefault());
-        cancelBtn.addEventListener("click", cancelRename);
 
         input.addEventListener("keydown", e => {
           if (e.key === " ") {
@@ -3540,9 +3539,9 @@
           }
         });
 
-        input.addEventListener("blur", commitRename);
+        input.addEventListener("blur", cancelRename);
 
-        editor.append(input, saveBtn, cancelBtn);
+        editor.append(input, saveBtn);
         host.append(editor, ...trailingNodes);
         input.focus();
         input.select();

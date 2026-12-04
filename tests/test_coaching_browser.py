@@ -132,8 +132,17 @@ def test_rename_single_and_grouped_interviews_in_storage(browser_page, website):
     page.goto(website + "/storage.html")
     page.locator(".storage-row-card .btn-session-rename").first.click()
     editor = page.locator(".session-rename-input")
+    expect(page.locator(".btn-rename-cancel")).to_have_count(0)
+    expect(page.locator(".btn-rename-confirm")).to_have_count(1)
+    editor.fill("Unsaved Blur Name")
+    page.locator("#storage-search").click()
+    expect(editor).to_have_count(0)
+    expect(page.locator(".storage-row-card .session-title").first).to_have_text("Original Single")
+
+    page.locator(".storage-row-card .btn-session-rename").first.click()
+    editor = page.locator(".session-rename-input")
     editor.fill("Renamed Single")
-    editor.press("Enter")
+    page.locator(".btn-rename-confirm").click()
     expect(page.locator(".storage-row-card .session-title").first).to_have_text("Renamed Single")
 
     page.get_by_role("button", name="Retake", exact=True).click()
