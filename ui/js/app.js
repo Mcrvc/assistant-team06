@@ -1878,6 +1878,21 @@
     const robotReplayBtn = $("#robot-replay-btn");
     let mimeTimer = null;
     let typingGazeTimer = null;
+    let isRobotSpeaking = false;
+
+    function setReplayButtonState(speaking) {
+      isRobotSpeaking = Boolean(speaking);
+      if (!robotReplayBtn) return;
+      const label = robotReplayBtn.querySelector("span");
+      const icon = robotReplayBtn.querySelector("svg path");
+      robotReplayBtn.classList.toggle("is-speaking", isRobotSpeaking);
+      robotReplayBtn.setAttribute(
+        "aria-label",
+        isRobotSpeaking ? "Stop question reading" : "Replay question reading"
+      );
+      if (label) label.textContent = isRobotSpeaking ? "Stop" : "Replay";
+      if (icon) icon.setAttribute("d", isRobotSpeaking ? "M6 6h12v12H6z" : "M8 5v14l11-7z");
+    }
 
     // A fallback question set (the AI writer was unavailable) must never look
     // like the real one: say so, instead of silently showing generic prompts.
@@ -1938,6 +1953,7 @@
     function startRobotMime(customDuration) {
       const generation = ++mimeGeneration;
       if (!robotStage) return;
+      setReplayButtonState(false);
       if (mimeTimer) clearTimeout(mimeTimer);
       if (typingGazeTimer) clearTimeout(typingGazeTimer);
       resetRobotGaze();
@@ -1950,6 +1966,7 @@
         const started = window.Voice.speak(qText, {
           onStart: () => {
             if (generation !== mimeGeneration || !robotStage) return;
+            setReplayButtonState(true);
             robotStage.classList.remove("is-idle", "is-listening", "is-watching", "is-typing", "is-loading-tts");
             robotStage.classList.add("is-miming");
           },
@@ -1973,6 +1990,7 @@
 
     function stopRobotMime() {
       mimeGeneration += 1;
+      setReplayButtonState(false);
       if (mimeTimer) clearTimeout(mimeTimer);
       if (window.Voice && typeof window.Voice.stopSpeaking === "function") {
         window.Voice.stopSpeaking();
@@ -1986,6 +2004,10 @@
 
     if (robotReplayBtn) {
       robotReplayBtn.addEventListener("click", () => {
+        if (isRobotSpeaking) {
+          stopRobotMime();
+          return;
+        }
         startRobotMime();
       });
     }
@@ -3483,8 +3505,9 @@
       return card;
     }
 
-    function renderDashboardRecent() {
+    function renderDashboardRecent(options = {}) {
       if (!recentSection || !recentStats || !recentList) return;
+      const isLoading = options.loading === true;
       // A lightweight snapshot: newest three only. The full, filterable list
       // lives on storage.html via the "View all interviews" link.
       const allInterviews = (account.interviews || []).filter(item => item && item.sample !== true);
@@ -3494,12 +3517,22 @@
         .slice(0, 3);
 
       if (allInterviews.length === 0) {
+        if (isLoading) {
+          // Keep the instant skeleton from the HTML visible until the first
+          // server sync settles, instead of hiding the whole section.
+          recentSection.classList.remove("is-hidden");
+          recentSection.setAttribute("aria-busy", "true");
+          if (howSection) howSection.classList.add("is-hidden");
+          return;
+        }
         recentSection.classList.add("is-hidden");
+        recentSection.removeAttribute("aria-busy");
         if (howSection) howSection.classList.remove("is-hidden");
         return;
       }
 
       recentSection.classList.remove("is-hidden");
+      recentSection.removeAttribute("aria-busy");
       if (howSection) howSection.classList.add("is-hidden");
 
       const finished = allInterviews.filter(interview => interview.finished).length;
@@ -3546,8 +3579,17 @@
           save();
         });
 
-        // Destructive actions live only on the full management page.
+        // Destructive actions live only on the full management page. Retake
+        // reuses the same handler as Your Interviews.
         actions.append(actionLink);
+        if (interview.finished) {
+          const retake = document.createElement("button");
+          retake.type = "button";
+          retake.className = "btn btn-secondary btn-session-action";
+          retake.textContent = "Retake";
+          retake.addEventListener("click", () => startRetake(interview, retake));
+          actions.append(retake);
+        }
         row.append(main, progress, statusWrap, actions);
         recentList.append(row);
       });
@@ -3573,6 +3615,7 @@
       }
     }
 
+    renderDashboardRecent({ loading: true });
     syncDashboardRecent();
   }
 

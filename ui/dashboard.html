@@ -116,7 +116,7 @@
   </section>
 
   <!-- Recent interviews for returning users -->
-  <section class="dashboard-recent is-hidden" id="dashboard-recent" aria-labelledby="recent-interviews-title">
+  <section class="dashboard-recent" id="dashboard-recent" aria-labelledby="recent-interviews-title" aria-busy="true">
     <div class="dashboard-container">
       <div class="recent-header">
         <div>
@@ -126,8 +126,49 @@
         </div>
         <a class="text-link recent-view-all" href="storage.html">View all interviews</a>
       </div>
-      <div class="recent-stats" id="recent-stats"></div>
-      <div class="recent-list" id="recent-list"></div>
+      <div class="recent-stats" id="recent-stats">
+        <div class="recent-stat recent-skeleton" aria-hidden="true">
+          <div class="recent-skeleton-line recent-skeleton-line-sm"></div>
+          <div class="recent-skeleton-line recent-skeleton-line-lg"></div>
+        </div>
+        <div class="recent-stat recent-skeleton" aria-hidden="true">
+          <div class="recent-skeleton-line recent-skeleton-line-sm"></div>
+          <div class="recent-skeleton-line recent-skeleton-line-lg"></div>
+        </div>
+        <div class="recent-stat recent-skeleton" aria-hidden="true">
+          <div class="recent-skeleton-line recent-skeleton-line-sm"></div>
+          <div class="recent-skeleton-line recent-skeleton-line-lg"></div>
+        </div>
+      </div>
+      <div class="recent-list" id="recent-list">
+        <div class="recent-item recent-skeleton" aria-hidden="true">
+          <div class="recent-item-main">
+            <div class="recent-skeleton-line recent-skeleton-line-title"></div>
+            <div class="recent-skeleton-line recent-skeleton-line-meta"></div>
+          </div>
+          <div class="recent-item-progress"><div class="recent-skeleton-line recent-skeleton-line-progress"></div></div>
+          <div class="recent-item-status"><div class="recent-skeleton-line recent-skeleton-line-status"></div></div>
+          <div class="recent-item-actions"><div class="recent-skeleton-line recent-skeleton-line-action"></div></div>
+        </div>
+        <div class="recent-item recent-skeleton" aria-hidden="true">
+          <div class="recent-item-main">
+            <div class="recent-skeleton-line recent-skeleton-line-title"></div>
+            <div class="recent-skeleton-line recent-skeleton-line-meta"></div>
+          </div>
+          <div class="recent-item-progress"><div class="recent-skeleton-line recent-skeleton-line-progress"></div></div>
+          <div class="recent-item-status"><div class="recent-skeleton-line recent-skeleton-line-status"></div></div>
+          <div class="recent-item-actions"><div class="recent-skeleton-line recent-skeleton-line-action"></div></div>
+        </div>
+        <div class="recent-item recent-skeleton" aria-hidden="true">
+          <div class="recent-item-main">
+            <div class="recent-skeleton-line recent-skeleton-line-title"></div>
+            <div class="recent-skeleton-line recent-skeleton-line-meta"></div>
+          </div>
+          <div class="recent-item-progress"><div class="recent-skeleton-line recent-skeleton-line-progress"></div></div>
+          <div class="recent-item-status"><div class="recent-skeleton-line recent-skeleton-line-status"></div></div>
+          <div class="recent-item-actions"><div class="recent-skeleton-line recent-skeleton-line-action"></div></div>
+        </div>
+      </div>
     </div>
   </section>
 
