@@ -24,7 +24,7 @@ from assistant.db import get_env_config, get_public_config, load_env_file
 from assistant.auth import SupabaseUserAuth
 from assistant.interview_schemas import (
     CreatedInterview, CreateInterview, FinalizeInterview, InterviewView,
-    Progress, SaveProgress, SubmitAnswer, StartFollowUp, FollowUpAction, FollowUpAnswer,
+    Progress, RenameInterview, SaveProgress, SubmitAnswer, StartFollowUp, FollowUpAction, FollowUpAnswer,
 )
 from assistant.interview_runtime import configured_repository
 from assistant.interviews import InterviewError, InterviewService, progress, public_view
@@ -177,6 +177,10 @@ def create_app(*, service: InterviewService | None = None,
     def resume_interview(interview_id: UUID, user: User, service: Service):
         return public_view(service.get(user, str(interview_id)))
 
+    @app.patch("/api/interviews/{interview_id}", response_model=InterviewView, tags=["Interviews"])
+    def rename_interview(interview_id: UUID, payload: RenameInterview, user: User, service: Service):
+        return public_view(service.rename(user, str(interview_id), payload))
+
     @app.delete("/api/interviews/{interview_id}", status_code=204, tags=["Interviews"])
     def delete_interview(interview_id: UUID, user: User, service: Service):
         service.delete(user, str(interview_id))
@@ -260,7 +264,7 @@ def create_app(*, service: InterviewService | None = None,
     app.include_router(build_user_router(get_current_user))
 
     # API paths must never fall through to a static HTML error page.
-    @app.api_route("/api/{unknown:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)
+    @app.api_route("/api/{unknown:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     def unknown_api(unknown: str):
         raise InterviewError(404, "not_found", "API endpoint not found")
 

@@ -118,6 +118,17 @@ class FinalizeInterview(VersionedRequest):
     name: ShortText | None = None
 
 
+class RenameInterview(Contract):
+    name: str = Field(min_length=1, max_length=200)
+    revision: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def nonempty_name(self) -> RenameInterview:
+        if not self.name.strip():
+            raise ValueError("Interview name must not be blank")
+        return self
+
+
 class StartFollowUp(VersionedRequest):
     parent_index: int = Field(default=0, ge=0, le=14)
     parent_grading_id: str = Field(min_length=1, max_length=200)
@@ -273,6 +284,7 @@ class InterviewView(Contract):
     answers: list[AnswerState]
     current_question: int
     status: Literal["in_progress", "interrupted", "finalized"]
+    was_interrupted: bool = False
     report: Report | None
     revision: int
     created_at: str

@@ -434,3 +434,42 @@ def test_provider_overview_is_capped_even_if_model_writes_too_much():
     assert len(result["strengths"]) == 3 and all(len(v) <= coaching.MAX_OVERVIEW_CHARS + 1 for v in result["strengths"])
     assert len(result["summary"]) <= 401
     assert len(result["jd_alignment"]["met"]) == 3 and all(len(e["basis"]) <= 161 for e in result["jd_alignment"]["met"])
+
+
+def test_rename_interview_and_sync_group_attempts(context):
+    service, client = context
+    first = complete(service, client, create(service))
+    second = complete(service, client, service.retake("owner", first["id"], "rename-group-1"))
+    other = service.create("owner", CreateInterview(job_profile={"title": "Intern"}, name="Taken Name"))
+
+    # Blank name is rejected
+    assert client.patch(f"/api/interviews/{first['id']}", json={"name": "   "}).status_code == 400
+    # Foreign owner cannot rename
+    assert client.patch(f"/api/interviews/{first['id']}", json={"name": "X"}, headers={"x-owner": "other"}).status_code == 404
+    # Duplicate name is rejected
+    dup = client.patch(f"/api/interviews/{first['id']}", json={"name": "Taken Name"})
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate_name"
+
+    # Renaming the root interview updates both root and child attempts
+    renamed = client.patch(f"/api/interviews/{first['id']}", json={"name": "Backend Round"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Backend Round"
+    assert client.get(f"/api/interviews/{second['id']}").json()["name"] == "Backend Round (Attempt 2)"
+    # Renaming a single interview works in_progress too
+    renamed_other = client.patch(f"/api/interviews/{other['id']}", json={"name": "Platform Intern"})
+    assert renamed_other.status_code == 200 and renamed_other.json()["name"] == "Platform Intern"
+
+
+def test_was_interrupted_persists_after_continue_and_allows_finalize(context):
+    service, client = context
+    other = service.create("owner", CreateInterview(job_profile={"title": "Intern"}, name="Shared Title"))
+    assert other["name"] == "Shared Title"
+    item = service.create("owner", CreateInterview(job_profile={"title": "Intern"}, name="Shared Title"))
+    path = "/api/interviews/" + item["id"]
+    interrupted = client.post(path + "/progress", json={"revision": 0, "current_question": 1, "status": "interrupted"})
+    assert interrupted.status_code == 200 and interrupted.json()["was_interrupted"] is True
+    # Resuming progress back to in_progress keeps was_interrupted True
+    resumed = client.post(path + "/progress", json={"revision": interrupted.json()["revision"], "current_question": 2, "status": "in_progress"})
+    assert resumed.status_code == 200 and resumed.json()["was_interrupted"] is True
+    # Finalizing without changing the name succeeds even if another interview shares the initial name
+    final = complete(service, client, item)
+    assert final["status"] == "finalized" and final["name"] == "Shared Title" and final["was_interrupted"] is True

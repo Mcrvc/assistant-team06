@@ -11,7 +11,7 @@ from assistant.interview_ai import (
     GradeRejected, InterviewAI, InvalidJobProfile, SafeInterviewAI, configured_ai,
 )
 from assistant.interview_schemas import (
-    CreateInterview, FinalizeInterview, Question, SaveProgress, SubmitAnswer,
+    CreateInterview, FinalizeInterview, Question, RenameInterview, SaveProgress, SubmitAnswer,
     StartFollowUp, FollowUpAction, FollowUpAnswer,
 )
 from assistant.interview_store import StoreConflict
@@ -465,8 +465,70 @@ class InterviewService:
                         invalidate_follow_up(interview, i)
                         interview["answers"][i] = _answer(text)
             interview.update(current_question=request.current_question, status=request.status)
+            if request.status == "interrupted":
+                interview["was_interrupted"] = True
         return self._change(owner_id, interview_id, request.revision, change,
                             already_applied=already_applied)
+
+    def rename(self, owner_id: str, interview_id: str, request: RenameInterview) -> dict:
+        target_name = request.name.strip()
+        for _ in range(10):
+            current = self.get(owner_id, interview_id)
+            if (request.revision is not None
+                    and current["revision"] == request.revision + 1
+                    and current["name"].strip() == target_name):
+                return current
+            if request.revision is not None and current["revision"] != request.revision:
+                raise InterviewError(409, "revision_conflict", "Interview changed; reload before saving")
+            is_root = not current.get("root_interview_id") or current.get("root_interview_id") == interview_id
+            for existing in self.list(owner_id):
+                if existing.get("id") == interview_id:
+                    continue
+                if is_root and existing.get("root_interview_id") == interview_id:
+                    continue
+                if (existing.get("name") or "").strip().casefold() == target_name.casefold():
+                    raise InterviewError(
+                        409,
+                        "duplicate_name",
+                        "An interview with this name already exists. Please choose a different name.",
+                    )
+            expected = current["version"]
+            current.update(
+                name=target_name,
+                revision=current["revision"] + 1,
+                version=expected + 1,
+                updated_at=_now(),
+            )
+            try:
+                self.repository.save(current, expected)
+            except StoreConflict:
+                continue
+
+            if is_root:
+                children = [
+                    x for x in self.list(owner_id)
+                    if x.get("root_interview_id") == interview_id and x.get("id") != interview_id
+                ]
+                for child in children:
+                    child_name = target_name[:150] + f" (Attempt {child.get('attempt_number', 1)})"
+                    for _ in range(10):
+                        fresh_child = self.get(owner_id, child["id"])
+                        if fresh_child["name"] == child_name:
+                            break
+                        child_version = fresh_child["version"]
+                        fresh_child.update(
+                            name=child_name,
+                            revision=fresh_child["revision"] + 1,
+                            version=child_version + 1,
+                            updated_at=_now(),
+                        )
+                        try:
+                            self.repository.save(fresh_child, child_version)
+                            break
+                        except StoreConflict:
+                            continue
+            return current
+        raise InterviewError(409, "revision_conflict", "Interview is busy; reload before saving")
 
     def submit_answer(self, owner_id: str, interview_id: str, index: int,
                       request: SubmitAnswer) -> tuple[dict, str | None]:
@@ -572,10 +634,13 @@ class InterviewService:
             return current
 
         target_name = (request.name or current["name"]).strip()
-        # A retake keeps its automatic "<root> (Attempt N)" name: the candidate is
-        # not asked to name it, so a later manual name elsewhere must not block it.
-        keeps_retake_name = bool(current.get("root_interview_id")) and target_name == current["name"].strip()
-        if target_name and not keeps_retake_name:
+        # A retake or resumed (interrupted) interview keeps its existing name
+        # when the candidate is not asked to name it, so a duplicate name
+        # elsewhere must not block finalizing it.
+        keeps_existing_name = (
+            bool(current.get("root_interview_id")) or bool(current.get("was_interrupted"))
+        ) and target_name == current["name"].strip()
+        if target_name and not keeps_existing_name:
             for existing in self.list(owner_id):
                 if (existing.get("id") != interview_id
                         and (existing.get("name") or "").strip().casefold() == target_name.casefold()):
