@@ -480,7 +480,10 @@ class InterviewService:
     def rename(self, owner_id: str, interview_id: str, request: RenameInterview) -> dict:
         target_name = request.name.strip()
         for _ in range(10):
-            current = self.get(owner_id, interview_id)
+            all_items = self.list(owner_id)
+            current = next((x for x in all_items if x.get("id") == interview_id), None)
+            if not current:
+                raise InterviewError(404, "not_found", "Interview not found")
             if (request.revision is not None
                     and current["revision"] == request.revision + 1
                     and current["name"].strip() == target_name):
@@ -488,7 +491,7 @@ class InterviewService:
             if request.revision is not None and current["revision"] != request.revision:
                 raise InterviewError(409, "revision_conflict", "Interview changed; reload before saving")
             is_root = not current.get("root_interview_id") or current.get("root_interview_id") == interview_id
-            for existing in self.list(owner_id):
+            for existing in all_items:
                 if existing.get("id") == interview_id:
                     continue
                 if is_root and existing.get("root_interview_id") == interview_id:
@@ -513,13 +516,15 @@ class InterviewService:
 
             if is_root:
                 children = [
-                    x for x in self.list(owner_id)
+                    x for x in all_items
                     if x.get("root_interview_id") == interview_id and x.get("id") != interview_id
                 ]
                 for child in children:
                     child_name = target_name[:150] + f" (Attempt {child.get('attempt_number', 1)})"
-                    for _ in range(10):
-                        fresh_child = self.get(owner_id, child["id"])
+                    fresh_child = child
+                    for attempt in range(10):
+                        if attempt > 0:
+                            fresh_child = self.get(owner_id, child["id"])
                         if fresh_child["name"] == child_name:
                             break
                         child_version = fresh_child["version"]
