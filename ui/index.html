@@ -9,7 +9,7 @@
   <meta name="description" content="Yourin helps you practice company-tailored technical and behavioral interviews and get clear, evidence-based AI feedback.">
   <title>Yourin · Ace your next interview</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261207">
+  <link rel="stylesheet" href="css/styles.css?v=20261209">
   <script src="js/data.js?v=20261203" defer></script>
   <script src="js/ui.js?v=20261203" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
@@ -127,19 +127,50 @@
     <article class="showcase-row" aria-labelledby="feature-questions-title">
       <div class="dashboard-container showcase-row-inner">
         <div class="showcase-copy">
-          <span class="eyebrow">Personalized preparation</span>
           <h2 id="feature-questions-title">Role &amp; CV-Tailored Questions</h2>
-          <p>Yourin reads the experience on your CV and the requirements in the job description, then builds questions that sound like the interview you are actually preparing for.</p>
-          <ul class="showcase-points">
-            <li>Questions grounded in your projects, tools and achievements</li>
-            <li>Behavioral and technical prompts matched to the target role</li>
-            <li>No generic question bank — every session is built for you</li>
-          </ul>
+          <p>Yourin reads your CV and job description to craft questions tailored to your exact role.</p>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-placeholder" aria-hidden="true">
-            <!-- Drop a real product screenshot or GIF here, e.g.
-                 <img src="assets/feature-role-questions.png" alt="Role and CV-tailored questions"> -->
+          <div class="showcase-illustration" aria-hidden="true">
+            <svg class="illus-scene" viewBox="0 0 420 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <!-- Soft ambient circles -->
+              <circle cx="96" cy="130" r="78" fill="#D8EFEA" opacity="0.55"/>
+              <circle cx="316" cy="126" r="72" fill="#CFEAE5" opacity="0.45"/>
+              <!-- CV Document -->
+              <g class="illus-float-slow">
+                <rect x="44" y="48" width="124" height="162" rx="16" fill="#FFFFFF" stroke="#B7DDD6" stroke-width="2"/>
+                <circle cx="80" cy="84" r="14" fill="#E3F4F1"/>
+                <circle cx="80" cy="81" r="5" fill="#0F5C58"/>
+                <path d="M70 93C72 88 88 88 90 93" stroke="#0F5C58" stroke-width="2.2" stroke-linecap="round"/>
+                <rect x="102" y="76" width="46" height="7" rx="3.5" fill="#0F5C58" opacity="0.8"/>
+                <rect x="102" y="88" width="32" height="5" rx="2.5" fill="#94B8B3"/>
+                <rect x="64" y="114" width="84" height="6" rx="3" fill="#CFE7E3"/>
+                <rect x="64" y="128" width="70" height="6" rx="3" fill="#DCEEEB"/>
+                <rect x="64" y="142" width="78" height="6" rx="3" fill="#DCEEEB"/>
+                <rect x="64" y="164" width="48" height="14" rx="7" fill="#E3F4F1"/>
+                <rect x="118" y="164" width="30" height="14" rx="7" fill="#EBF4F6"/>
+              </g>
+              <!-- Flow arrow -->
+              <path d="M176 128C194 114 214 114 232 128" stroke="#0F5C58" stroke-width="2.5" stroke-dasharray="5 5" stroke-linecap="round"/>
+              <path d="M226 121L234 128L225 134" stroke="#0F5C58" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <!-- Sparkle -->
+              <path class="illus-pulse" d="M204 88L207 96L215 99L207 102L204 110L201 102L193 99L201 96Z" fill="#0F5C58" opacity="0.75"/>
+              <!-- Tailored Questions Sheet -->
+              <g class="illus-float-delay">
+                <rect x="244" y="60" width="132" height="142" rx="16" fill="#FFFFFF" stroke="#B7DDD6" stroke-width="2"/>
+                <rect x="262" y="80" width="22" height="22" rx="7" fill="#0F5C58"/>
+                <path d="M273 86V94M273 97H273.01" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+                <rect x="292" y="83" width="66" height="6" rx="3" fill="#1E293B" opacity="0.75"/>
+                <rect x="292" y="94" width="48" height="5" rx="2.5" fill="#94B8B3"/>
+                <rect x="262" y="118" width="96" height="1" fill="#E5F1EF"/>
+                <rect x="262" y="132" width="22" height="22" rx="7" fill="#136F63"/>
+                <path d="M273 138V146M273 149H273.01" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+                <rect x="292" y="135" width="62" height="6" rx="3" fill="#1E293B" opacity="0.75"/>
+                <rect x="292" y="146" width="52" height="5" rx="2.5" fill="#94B8B3"/>
+                <rect x="262" y="170" width="76" height="6" rx="3" fill="#DCEEEB"/>
+              </g>
+            </svg>
+            <span class="illus-mascot-badge"><img src="assets/logo.svg" alt="" class="illus-mascot"></span>
           </div>
         </div>
       </div>
@@ -153,19 +184,38 @@
     <article class="showcase-row showcase-row--reverse" aria-labelledby="feature-room-title">
       <div class="dashboard-container showcase-row-inner">
         <div class="showcase-copy">
-          <span class="eyebrow">Realistic practice</span>
           <h2 id="feature-room-title">Realistic AI Mock Interview Room</h2>
-          <p>Step into a live interview flow with an AI interviewer that asks follow-ups, listens to your answers and keeps the conversation moving like the real thing.</p>
-          <ul class="showcase-points">
-            <li>Type or speak answers in a calm, focused interview room</li>
-            <li>Adaptive follow-up questions that probe for detail</li>
-            <li>Pause, resume and revisit saved sessions whenever you need</li>
-          </ul>
+          <p>Practice in a live conversational room with adaptive follow-up questions and voice or text input.</p>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-placeholder" aria-hidden="true">
-            <!-- Drop a real product screenshot or GIF here, e.g.
-                 <img src="assets/feature-mock-room.png" alt="AI mock interview room"> -->
+          <div class="showcase-illustration" aria-hidden="true">
+            <svg class="illus-scene" viewBox="0 0 420 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="210" cy="130" r="88" fill="#D8EFEA" opacity="0.5"/>
+              <!-- AI Bubble -->
+              <g class="illus-float-slow">
+                <rect x="52" y="48" width="224" height="72" rx="18" fill="#FFFFFF" stroke="#B7DDD6" stroke-width="2"/>
+                <circle cx="84" cy="84" r="16" fill="#E3F4F1"/>
+                <circle cx="84" cy="84" r="7" fill="#0F5C58"/>
+                <rect x="112" y="72" width="136" height="7" rx="3.5" fill="#1E293B" opacity="0.75"/>
+                <rect x="112" y="87" width="96" height="6" rx="3" fill="#94B8B3"/>
+              </g>
+              <!-- User Response Bubble + Voice Wave -->
+              <g class="illus-float-delay">
+                <rect x="142" y="138" width="226" height="74" rx="18" fill="#0F5C58"/>
+                <circle cx="176" cy="175" r="15" fill="#1B7570"/>
+                <rect x="172" y="166" width="8" height="12" rx="4" fill="#FFFFFF"/>
+                <path d="M168 175C168 179.4 171.6 183 176 183C180.4 183 184 179.4 184 175" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+                <!-- Animated voice bars -->
+                <rect class="illus-bar illus-bar-1" x="206" y="168" width="5" height="14" rx="2.5" fill="#A7E3DA"/>
+                <rect class="illus-bar illus-bar-2" x="217" y="161" width="5" height="28" rx="2.5" fill="#FFFFFF"/>
+                <rect class="illus-bar illus-bar-3" x="228" y="157" width="5" height="36" rx="2.5" fill="#A7E3DA"/>
+                <rect class="illus-bar illus-bar-4" x="239" y="163" width="5" height="24" rx="2.5" fill="#FFFFFF"/>
+                <rect class="illus-bar illus-bar-5" x="250" y="169" width="5" height="12" rx="2.5" fill="#A7E3DA"/>
+                <rect x="272" y="167" width="72" height="6" rx="3" fill="#FFFFFF" opacity="0.85"/>
+                <rect x="272" y="179" width="48" height="5" rx="2.5" fill="#A7E3DA" opacity="0.8"/>
+              </g>
+            </svg>
+            <span class="illus-mascot-badge"><img src="assets/logo.svg" alt="" class="illus-mascot"></span>
           </div>
         </div>
       </div>
@@ -179,19 +229,34 @@
     <article class="showcase-row" id="feature-reports" aria-labelledby="feature-report-title">
       <div class="dashboard-container showcase-row-inner">
         <div class="showcase-copy">
-          <span class="eyebrow">Clear next steps</span>
           <h2 id="feature-report-title">Actionable Performance Reports</h2>
-          <p>After each session, review qualitative, evidence-based feedback for every answer: what worked, what needs improvement and a clearer way to say it next time.</p>
-          <ul class="showcase-points">
-            <li>Per-question feedback labelled <strong>Good</strong> or <strong>Needs Improvement</strong></li>
-            <li>Specific evidence drawn from your own answer</li>
-            <li>Suggested improvements you can practise in the next round</li>
-          </ul>
+          <p>Get clear Good or Needs Improvement ratings backed by evidence from your own answers.</p>
         </div>
         <div class="showcase-visual">
-          <div class="showcase-placeholder" aria-hidden="true">
-            <!-- Drop a real product screenshot or GIF here, e.g.
-                 <img src="assets/feature-performance-report.png" alt="Actionable performance report"> -->
+          <div class="showcase-illustration" aria-hidden="true">
+            <svg class="illus-scene" viewBox="0 0 420 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="210" cy="130" r="88" fill="#D8EFEA" opacity="0.5"/>
+              <!-- Main Report Card -->
+              <g class="illus-float-slow">
+                <rect x="76" y="42" width="268" height="176" rx="18" fill="#FFFFFF" stroke="#B7DDD6" stroke-width="2"/>
+                <!-- Score Ring -->
+                <circle cx="132" cy="108" r="28" stroke="#E2F2EF" stroke-width="7"/>
+                <circle cx="132" cy="108" r="28" stroke="#0F5C58" stroke-width="7" stroke-dasharray="140 176" stroke-linecap="round" transform="rotate(-90 132 108)"/>
+                <path d="M122 108L129 115L143 100" stroke="#0F5C58" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- Bar lines -->
+                <rect x="180" y="84" width="128" height="8" rx="4" fill="#1E293B" opacity="0.78"/>
+                <rect x="180" y="102" width="102" height="6" rx="3" fill="#94B8B3"/>
+                <rect x="180" y="116" width="116" height="6" rx="3" fill="#DCEEEB"/>
+                <!-- Evidence & Tip strips -->
+                <rect x="102" y="154" width="216" height="18" rx="9" fill="#EBF8F5"/>
+                <circle cx="114" cy="163" r="4" fill="#10B981"/>
+                <rect x="126" y="160" width="142" height="6" rx="3" fill="#0F5C58" opacity="0.65"/>
+                <rect x="102" y="182" width="186" height="18" rx="9" fill="#FEF7E6"/>
+                <circle cx="114" cy="191" r="4" fill="#D97706"/>
+                <rect x="126" y="188" width="124" height="6" rx="3" fill="#B45309" opacity="0.55"/>
+              </g>
+            </svg>
+            <span class="illus-mascot-badge"><img src="assets/logo.svg" alt="" class="illus-mascot"></span>
           </div>
         </div>
       </div>
@@ -215,7 +280,7 @@
   </section>
 
   </main>
-  <footer class="site-footer"><span>Yourin · Interview AI Assistant</span></footer>
+  <footer class="site-footer"><span>Yourin · Interview AI Assistant · Team 06</span></footer>
   <script>
     (function () {
       if (!document.documentElement.classList.contains('hero-intro')) return;
