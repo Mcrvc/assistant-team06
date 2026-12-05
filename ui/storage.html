@@ -8,13 +8,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Your Interviews · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261211">
+  <link rel="stylesheet" href="css/styles.css?v=20261215">
   <script src="js/data.js?v=20261203" defer></script>
-  <script src="js/ui.js?v=20261211" defer></script>
+  <script src="js/ui.js?v=20261215" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
-  <script src="js/app.js?v=20261210" defer></script>
+  <script src="js/app.js?v=20261215" defer></script>
 </head>
 <body data-page="storage">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -71,6 +71,7 @@
           <button type="button" class="filter-pill is-active" data-status-filter="all" aria-pressed="true">All</button>
           <button type="button" class="filter-pill" data-status-filter="finished" aria-pressed="false">Finished</button>
           <button type="button" class="filter-pill" data-status-filter="in-progress" aria-pressed="false">In Progress</button>
+          <button type="button" class="filter-pill filter-pill--starred" data-status-filter="starred" aria-pressed="false">★ Starred</button>
         </div>
       </div>
     </div>
@@ -87,6 +88,44 @@
     <!-- Interview Cards List -->
     <div class="storage-list" id="interview-list">
       <!-- Populated dynamically by app.js -->
+    </div>
+
+    <!-- Starred Questions List -->
+    <div class="starred-list is-hidden" id="starred-list"></div>
+
+    <!-- Quick Retake Modal for Starred Questions -->
+    <div class="retake-modal-backdrop is-hidden" id="retake-modal" role="dialog" aria-modal="true" aria-labelledby="retake-modal-title">
+      <div class="retake-modal">
+        <div class="retake-modal-head">
+          <div>
+            <span class="retake-modal-eyebrow">Quick Practice · Starred Question</span>
+            <h2 id="retake-modal-title">Retake Question</h2>
+          </div>
+          <button type="button" class="retake-modal-close" id="retake-modal-close" aria-label="Close modal">&times;</button>
+        </div>
+        <div class="retake-modal-body">
+          <p class="retake-modal-question" id="retake-modal-question"></p>
+          <div class="retake-modal-ref">
+            <div class="retake-ref-box">
+              <span class="retake-ref-label">Your Previous Answer</span>
+              <p id="retake-modal-prev-answer"></p>
+            </div>
+            <div class="retake-ref-box retake-ref-box--teal">
+              <span class="retake-ref-label">Yori's Feedback &amp; Tip</span>
+              <p id="retake-modal-feedback"></p>
+              <p class="retake-modal-tip is-hidden" id="retake-modal-tip"></p>
+            </div>
+          </div>
+          <form id="retake-modal-form">
+            <label class="retake-input-label" for="retake-modal-input">Your New Practice Answer</label>
+            <textarea id="retake-modal-input" rows="5" placeholder="Write a stronger answer applying Yori's feedback..." required></textarea>
+            <div class="retake-modal-actions">
+              <button type="button" class="btn btn-secondary" id="retake-modal-cancel">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Practice Answer</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
 
     <!-- Empty State: no interviews saved at all -->

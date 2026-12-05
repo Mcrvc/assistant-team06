@@ -473,3 +473,32 @@ def test_was_interrupted_persists_after_continue_and_allows_finalize(context):
     # Finalizing without changing the name succeeds even if another interview shares the initial name
     final = complete(service, client, item)
     assert final["status"] == "finalized" and final["name"] == "Shared Title" and final["was_interrupted"] is True
+
+
+def test_retake_starred_question_indices_and_parallel_attempt(context):
+    service, client = context
+    first = complete(service, client, create(service))
+    # Invalid indices are rejected
+    assert client.post(f"/api/interviews/{first['id']}/retake", json={"request_id": "bad-empty", "question_indices": []}).status_code == 400
+    bad_range = client.post(f"/api/interviews/{first['id']}/retake", json={"request_id": "bad-range", "question_indices": [99]})
+    assert bad_range.status_code == 400 and bad_range.json()["error"]["code"] == "invalid_question_indices"
+
+    # Subset retake with duplicate/unsorted indices deduplicates & sorts
+    starred = client.post(f"/api/interviews/{first['id']}/retake", json={"request_id": "star-1", "question_indices": [2, 0, 2]})
+    assert starred.status_code == 201
+    starred_body = starred.json()
+    assert starred_body["attempt_number"] == 2
+    assert len(starred_body["questions"]) == 2
+    assert [q["text"] for q in starred_body["questions"]] == [first["questions"][0]["text"], first["questions"][2]["text"]]
+    assert len(starred_body["answers"]) == 2
+
+    # Can still retake the first attempt while attempt 2 is in_progress
+    full = client.post(f"/api/interviews/{first['id']}/retake", json={"request_id": "full-2"})
+    assert full.status_code == 201
+    assert full.json()["attempt_number"] == 3
+    assert len(full.json()["questions"]) == len(first["questions"])
+
+    # Finalizing the subset retake succeeds cleanly without crashing on previous_attempt
+    done_starred = complete(service, client, starred_body)
+    assert done_starred["status"] == "finalized"
+    assert len(done_starred["report"]["items"]) == 2

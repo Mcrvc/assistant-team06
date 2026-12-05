@@ -94,10 +94,17 @@ class InterviewService:
         self.repository = repository
         self.ai = SafeInterviewAI(ai if ai is not None else configured_ai())
 
-    def retake(self, owner_id: str, interview_id: str, request_id: str) -> dict:
+    def retake(self, owner_id: str, interview_id: str, request_id: str,
+               question_indices: list[int] | None = None) -> dict:
         source = self.get(owner_id, interview_id)
         if source["status"] != "finalized":
             raise InterviewError(409, "not_finalized", "Continue this interview before creating a retake")
+        selected_questions = deepcopy(source["questions"])
+        if question_indices is not None:
+            unique_indices = sorted(set(question_indices))
+            if not unique_indices or any(i < 0 or i >= len(selected_questions) for i in unique_indices):
+                raise InterviewError(400, "invalid_question_indices", "Select at least one valid question to retake")
+            selected_questions = [selected_questions[i] for i in unique_indices]
         root_id = source.get("root_interview_id") or source["id"]
         # Reserve an attempt number with the repository's CAS, including across
         # server processes. A failed create may leave a harmless numbering gap.
@@ -121,17 +128,17 @@ class InterviewService:
         # two children even if both callers reserved an attempt number.
         from uuid import uuid5, NAMESPACE_URL
         new_id = str(uuid5(NAMESPACE_URL, owner_id + root_id + request_id))
-        previous = max((x for x in group if x["status"] == "finalized" and x["questions"] == source["questions"]),
-                       key=lambda x: x.get("attempt_number", 1))
+        matching_finalized = [x for x in group if x["status"] == "finalized" and x["questions"] == selected_questions]
+        previous = max(matching_finalized, key=lambda x: x.get("attempt_number", 1)) if matching_finalized else source
         now = _now()
         # Attempt numbers are unique inside a group and root names are unique per
         # user, so the readable name needs no id suffix.
         item = {"id": new_id, "owner_id": owner_id, "name": root["name"][:150] + f" (Attempt {number})",
                 "root_interview_id": root_id, "parent_interview_id": previous["id"], "attempt_number": number,
                 "retake_request_id": request_id, "job_profile": deepcopy(source["job_profile"]),
-                "cv": source.get("cv"), "questions": deepcopy(source["questions"]),
+                "cv": source.get("cv"), "questions": selected_questions,
                 "question_generation": deepcopy(source["question_generation"]),
-                "answers": [_answer() for _ in source["questions"]], "follow_ups": [], "follow_up": None,
+                "answers": [_answer() for _ in selected_questions], "follow_ups": [], "follow_up": None,
                 "current_question": 0, "status": "in_progress", "report": None, "revision": 0, "version": 0,
                 "created_at": now, "updated_at": now}
         try: self.repository.create(item)
@@ -473,7 +480,10 @@ class InterviewService:
     def rename(self, owner_id: str, interview_id: str, request: RenameInterview) -> dict:
         target_name = request.name.strip()
         for _ in range(10):
-            current = self.get(owner_id, interview_id)
+            all_items = self.list(owner_id)
+            current = next((x for x in all_items if x.get("id") == interview_id), None)
+            if not current:
+                raise InterviewError(404, "not_found", "Interview not found")
             if (request.revision is not None
                     and current["revision"] == request.revision + 1
                     and current["name"].strip() == target_name):
@@ -481,7 +491,7 @@ class InterviewService:
             if request.revision is not None and current["revision"] != request.revision:
                 raise InterviewError(409, "revision_conflict", "Interview changed; reload before saving")
             is_root = not current.get("root_interview_id") or current.get("root_interview_id") == interview_id
-            for existing in self.list(owner_id):
+            for existing in all_items:
                 if existing.get("id") == interview_id:
                     continue
                 if is_root and existing.get("root_interview_id") == interview_id:
@@ -506,13 +516,15 @@ class InterviewService:
 
             if is_root:
                 children = [
-                    x for x in self.list(owner_id)
+                    x for x in all_items
                     if x.get("root_interview_id") == interview_id and x.get("id") != interview_id
                 ]
                 for child in children:
                     child_name = target_name[:150] + f" (Attempt {child.get('attempt_number', 1)})"
-                    for _ in range(10):
-                        fresh_child = self.get(owner_id, child["id"])
+                    fresh_child = child
+                    for attempt in range(10):
+                        if attempt > 0:
+                            fresh_child = self.get(owner_id, child["id"])
                         if fresh_child["name"] == child_name:
                             break
                         child_version = fresh_child["version"]

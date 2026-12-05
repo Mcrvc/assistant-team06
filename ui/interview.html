@@ -8,14 +8,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview · Yourin</title>
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261211">
+  <link rel="stylesheet" href="css/styles.css?v=20261215">
   <script src="js/data.js?v=20261203" defer></script>
-  <script src="js/ui.js?v=20261211" defer></script>
+  <script src="js/ui.js?v=20261215" defer></script>
   <script src="js/errors.js?v=20261203" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
   <script src="js/api.js?v=20261203" defer></script>
   <script src="js/voice.js?v=20261209" defer></script>
-  <script src="js/app.js?v=20261210" defer></script>
+  <script src="js/app.js?v=20261215" defer></script>
 </head>
 <body data-page="interview">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -155,12 +155,15 @@
             </div>
             <span class="tts-loading-label" id="tts-loading-label" aria-live="polite">Generating audio…</span>
           </div>
-          <button type="button" class="btn-replay-question" id="robot-replay-btn" aria-label="Replay question reading">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5v14l11-7z"/>
-            </svg>
-            <span>Replay</span>
-          </button>
+          <div class="question-card-actions">
+            <button type="button" class="btn-star-question is-hidden" id="interview-star-btn" aria-pressed="false" title="Star this question for later review or retake">☆ Star</button>
+            <button type="button" class="btn-replay-question" id="robot-replay-btn" aria-label="Replay question reading">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5v14l11-7z"/>
+              </svg>
+              <span>Replay</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

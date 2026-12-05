@@ -193,7 +193,7 @@ def create_app(*, service: InterviewService | None = None,
 
     @app.post("/api/interviews/{interview_id}/retake", response_model=InterviewView, status_code=201, tags=["Interviews"])
     def retake_interview(interview_id: UUID, payload: RetakeRequest, user: User, service: Service):
-        return public_view(service.retake(user, str(interview_id), payload.request_id))
+        return public_view(service.retake(user, str(interview_id), payload.request_id, payload.question_indices))
 
     @app.post("/api/interviews/{interview_id}/answers/{index}/retry-grade", response_model=InterviewView, tags=["Interviews"])
     def retry_grade(interview_id: UUID, index: QuestionIndex, payload: VersionedRequest,
