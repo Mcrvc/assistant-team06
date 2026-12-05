@@ -1,5 +1,5 @@
 /**
- * voice.js — Edge TTS (/api/tts, en-US-AnaNeural) with Web Speech API fallback
+ * voice.js — Edge TTS (/api/tts, default backend voice: en-US-AvaNeural) with Web Speech API fallback
  * + STT (SpeechRecognition).
  *
  * Exposes window.Voice so app.js drives YORI's lip-sync (.is-miming),
@@ -12,7 +12,6 @@
   const SpeechRecognition =
     window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
-  const DEFAULT_TTS_VOICE = "en-US-AnaNeural";
   const TTS_TIMEOUT_MS = 8000;
   const TTS_COOLDOWN_MS = 60000;
   let ttsCooldownUntil = 0;
@@ -199,9 +198,11 @@
 
     const params = new URLSearchParams({
       text: clean.slice(0, 2000),
-      voice: callbacks.voice || DEFAULT_TTS_VOICE,
       rate: callbacks.rate || "+0%",
     });
+    if (callbacks.voice) {
+      params.set("voice", callbacks.voice);
+    }
 
     const download = async () => {
       const res = await fetch(resolveTtsEndpoint(params), controller ? { signal: controller.signal } : {});

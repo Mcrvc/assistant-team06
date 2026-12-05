@@ -45,7 +45,7 @@ def test_tts_streams_and_caches_mp3(monkeypatch, tmp_path) -> None:
             assert first.headers["content-type"].startswith("audio/mpeg")
             assert first.headers["x-tts-cache"] == "MISS"
             assert first.content == b"ID3MP3DATA"
-            assert calls == [("Hello world", "en-US-AnaNeural", "+0%")]
+            assert calls == [("Hello world", "en-US-AvaNeural", "+0%")]
 
             second = client.get("/api/tts", params={"text": "Hello world"})
             assert second.status_code == 200

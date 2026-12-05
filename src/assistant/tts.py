@@ -13,8 +13,9 @@ from fastapi.responses import Response, StreamingResponse
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TTS_VOICE = "en-US-AnaNeural"
+DEFAULT_TTS_VOICE = "en-US-AvaNeural"
 ALLOWED_VOICES = frozenset({
+    "en-US-AvaNeural",
     "en-US-AnaNeural",
     "en-US-AriaNeural",
     "en-US-GuyNeural",
