@@ -89,8 +89,9 @@ def _limits() -> dict[str, int]:
     return {
         "job_links": max(1, min(12, _env_int("CAREER_MAX_JOB_LINKS", 6))),
         "steps": max(1, min(8, _env_int("CAREER_MAX_STEPS", 3))),
-        "per_step": max(1, min(6, _env_int("CAREER_MAX_RESOURCES_PER_STEP", 3))),
-        "material_per_gap": max(1, min(6, _env_int("CAREER_MATERIALS_PER_GAP", 4))),
+        # Enough to fill a step with 4-10 links when the crawl has them.
+        "per_step": max(4, min(10, _env_int("CAREER_MAX_RESOURCES_PER_STEP", 8))),
+        "material_per_gap": max(8, min(20, _env_int("CAREER_MATERIALS_PER_GAP", 14))),
     }
 
 
@@ -595,6 +596,113 @@ _GENERIC_ROLE_WORDS = frozenset({
     "company", "team", "work", "experience", "year", "month", "hcm", "hanoi",
 })
 
+# Languages and databases that cannot substitute for one another. A course in
+# Node.js does not teach a Python candidate anything, whatever the topic. A
+# Flask course, by contrast, is the same language and the same database, so it
+# still helps with a FastAPI question about routing or SQL.
+_LANG_OF = {
+    "python": "python", "fastapi": "python", "django": "python", "flask": "python",
+    "pytest": "python", "asyncio": "python",
+    "node": "js", "nodejs": "js", "express": "js", "javascript": "js",
+    "typescript": "js", "jest": "js",
+    "java": "java", "spring": "java", "junit": "java",
+    "golang": "go", "go": "go",
+    "ruby": "ruby", "rails": "ruby",
+    "php": "php", "laravel": "php",
+    "react": "js", "angular": "js", "vue": "js",
+}
+# The two families stack membership is compared within.
+# A page whose title is one of these is not something a candidate practises
+# from: it describes the subject or a career, it does not teach it.
+_NOT_MATERIAL = re.compile(
+    r"career exploration|life skills|what does a .{0,30}do|day in the life|"
+    r"is it worth|should i learn|salary of|how much does|job outlook|"
+    r"\bexplore\b.*\bcareer\b|resume|cv template|interview questions? for|"
+    r"reviews? & feedback|top reviews|learner reviews|reasons to|reasons i|"
+    r"\btrying\b.*\bvs\b|comparison of|should you|worth learning",
+    re.I)
+
+_LANGUAGES = frozenset({"python", "js", "java", "go", "ruby", "php"})
+_DATABASES = frozenset({"sql", "nosql"})
+
+_DB_OF = {
+    "postgresql": "sql", "postgres": "sql", "mysql": "sql", "sql": "sql",
+    "sqlite": "sql", "sqlserver": "sql",
+    "mongodb": "nosql", "mongo": "nosql", "redis": "nosql",
+    "cassandra": "nosql", "dynamodb": "nosql",
+}
+
+
+def _stack_of(text: str) -> set[str]:
+    """The stacks a piece of text names, normalised to language or database."""
+    low = str(text or "").casefold()
+    found: set[str] = set()
+    for word in _STACK_WORDS:
+        if re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", low):
+            language = _LANG_OF.get(word)
+            if language:
+                found.add(language)
+                continue
+            database = _DB_OF.get(word)
+            if database:
+                found.add(database)
+    return found
+
+
+def material_score(candidate: dict, wanted: set[str], gap_stack: set[str]) -> int:
+    """How well one link fits one step's gap.
+
+    Naming the gap's own words is the strongest signal, matching its stack the
+    next, and a plain backend/API title the weakest. A page that scores zero is
+    not practice material for this gap.
+    """
+    title = str(candidate.get("title") or "")
+    if _NOT_MATERIAL.search(title):
+        return 0
+    score = 0
+    title_words = _role_words(title)
+    if title_words & wanted:
+        score += 3
+    title_stack = _stack_of(title)
+    if gap_stack and title_stack:
+        score += 2 if (gap_stack & title_stack) else -50
+    elif title_words or title_stack:
+        score += 1
+    return score
+
+
+def _stack_conflicts(gap_stack: set[str], title_stack: set[str]) -> bool:
+    """True when the material's stack is the wrong one for this gap.
+
+    Normalised stacks make the comparison short: a gap naming a language must
+    not be answered by material in another language, and a SQL gap must not be
+    answered by a NoSQL course. A title that names no stack is never a
+    conflict, so a generic "API design" course still counts.
+    """
+    if not gap_stack or not title_stack:
+        return False
+    # The material must speak the gap's language, when the gap names one. A
+    # broader course may also mention other technologies, and that is fine.
+    gap_langs = gap_stack & _LANGUAGES
+    title_langs = title_stack & _LANGUAGES
+    if gap_langs and title_langs and not (gap_langs & title_langs):
+        return True
+    # The same for the database family.
+    gap_dbs = gap_stack & _DATABASES
+    title_dbs = title_stack & _DATABASES
+    if gap_dbs and title_dbs and not (gap_dbs & title_dbs):
+        return True
+    return False
+
+# Words that name a stack in a gap or a course title.
+_STACK_WORDS = (
+    "python", "fastapi", "django", "flask", "postgresql", "postgres", "sql",
+    "async", "pytest", "node", "nodejs", "express", "javascript", "typescript",
+    "mongodb", "mongo", "redis", "mysql", "react", "docker", "kubernetes",
+    "golang", "java", "spring", "ruby", "rails", "php", "laravel",
+)
+
+
 _NOT_A_PAY_SOURCE = (
     "facebook.com", "fb.com", "youtube.com", "youtu.be", "reddit.com",
     "quora.com", "twitter.com", "x.com", "tiktok.com", "instagram.com",
@@ -983,7 +1091,7 @@ def _enrich(
         except Exception:  # noqa: BLE001
             complete = None
 
-    budget = timeout_s if timeout_s is not None else _env_float("CAREER_SEARCH_BUDGET_S", 45.0)
+    budget = timeout_s if timeout_s is not None else _env_float("CAREER_SEARCH_BUDGET_S", 90.0)
     deadline = _Deadline(max(1.0, min(180.0, budget)))
 
     if search is None:
@@ -1064,19 +1172,16 @@ def _enrich(
         material_candidates: list[dict[str, str]] = []
         material_seen: set[str] = set()
         per_gap = limits["material_per_gap"]
+        target = per_gap * limits["steps"]
         for gap in gaps[: limits["steps"]]:
-            if deadline.expired():
+            if deadline.expired() or len(material_candidates) >= target:
                 break
             for query in _material_queries(_shorten(gap, 90), role):
-                if deadline.expired():
+                if deadline.expired() or len(material_candidates) >= target:
                     break
                 chunks = _search(query, deadline=deadline, search=search, label="material")
                 material_candidates.extend(
                     _candidates(chunks, LEARNING_SITES, per_gap, material_seen))
-                if len(material_candidates) >= per_gap * limits["steps"]:
-                    break
-            if len(material_candidates) >= per_gap * limits["steps"]:
-                break
         learning_path, material_llm = _build_learning_path(
             material_candidates, gaps[: limits["steps"]], role,
             deadline=deadline, complete=complete, limits=limits,
@@ -1193,9 +1298,16 @@ def _material_queries(gap: str, role: str) -> list[str]:
     terms = " ".join(search_terms(" ".join([gap, focus])))
     if not terms:
         terms = focus
+    # One generic query, one per site, and two phrasings that pull in longer
+    # lists ("tutorial", "full course"). A step can only show as much material
+    # as the crawl found, so more distinct queries means more real links.
     queries = [f"{terms} {focus} course".strip()]
     for site in LEARNING_SITES:
         queries.append(f"{terms} course {site}".strip())
+    for extra in ("tutorial", "full course for beginners"):
+        queries.append(f"{terms} {focus} {extra}".strip())
+        for site in LEARNING_SITES:
+            queries.append(f"{terms} {extra} {site}".strip())
     return queries
 
 
@@ -1467,9 +1579,19 @@ def _build_learning_path(
                 continue
             gap = _note(step.get("gap"), 400)
             resources: list[ResourceLink] = []
+            gap_stack = _stack_of(" ".join([step.get("gap") or "",
+                                            step.get("goal") or ""]))
             for pick in _picks(step, "picks"):
                 index = pick["index"]
                 if not 0 <= index < len(candidates):
+                    continue
+                # A course in the wrong language is dropped even when the model
+                # picked it: the candidate would spend an hour on it and be no
+                # closer to the answer they need.
+                if material_score(candidates[index],
+                                  _role_words(" ".join([step.get("gap") or "",
+                                                       step.get("goal") or ""])),
+                                  gap_stack) < 1:
                     continue
                 # Prefer a provider this step has not used yet, so a roadmap
                 # does not become three Coursera links in a row.
@@ -1529,24 +1651,26 @@ def _build_learning_path(
             break
         if any(_same_step(step.gap, gap) for step in steps if step.resources):
             continue
-        resources = []
-        seen_sites: set[str] = set()
-        for prefer_fresh in (True, False):
-            for candidate in candidates:
-                if len(resources) >= limits["per_step"]:
-                    break
-                if candidate["url"] in used_urls:
-                    continue
-                if prefer_fresh and candidate["site"] in seen_sites:
-                    continue
-                used_urls.add(candidate["url"])
-                seen_sites.add(candidate["site"])
-                resources.append(ResourceLink(
-                    title=_shorten(candidate["title"], 200),
-                    url=candidate["url"],
-                    site=candidate["site"],
-                    note=None,
-                ))
+        # One seed link per new step. The round-robin top-up below grows every
+        # step evenly; filling this one to the cap first would starve the gaps
+        # that have no step yet.
+        resources: list[ResourceLink] = []
+        gap_stack = _stack_of(gap)
+        gap_words = _role_words(gap)
+        for candidate in sorted(candidates,
+                                key=lambda c: -material_score(c, gap_words, gap_stack)):
+            if candidate["url"] in used_urls:
+                continue
+            if material_score(candidate, gap_words, gap_stack) < 1:
+                continue
+            used_urls.add(candidate["url"])
+            resources.append(ResourceLink(
+                title=_shorten(candidate["title"], 200),
+                url=candidate["url"],
+                site=candidate["site"],
+                note=None,
+            ))
+            break
         if resources:
             steps.append(LearningStep(
                 goal=f"Practise: {_shorten(gap, 200)}",
@@ -1561,29 +1685,55 @@ def _build_learning_path(
     # Top up to the configured cap, and only with material that fits the step's
     # own gap. Filling a gap about API contracts with unit-testing courses just
     # because those links were still unused is worse than leaving the step short.
+    #
+    # The pool is handed out one link at a time, round-robin across the steps:
+    # filling step one to the cap first would leave the later steps empty
+    # whenever the crawl found less than cap x steps links, which is the normal
+    # case.
+    wanted = {}
+    pool = {}
     for step in steps:
-        if len(step.resources) >= limits["per_step"]:
-            continue
-        wanted = _role_words(" ".join([step.gap or "", step.goal or ""]))
-        remaining = [c for c in candidates if c["url"] not in used_urls]
-        on_topic = [c for c in remaining if _role_words(c["title"]) & wanted]
-        seen_sites = {r.site for r in step.resources}
-        for prefer_fresh in (True, False):
-            for candidate in on_topic:
-                if len(step.resources) >= limits["per_step"]:
-                    break
-                if candidate["url"] in used_urls:
-                    continue
-                if prefer_fresh and candidate["site"] in seen_sites:
-                    continue
-                used_urls.add(candidate["url"])
-                seen_sites.add(candidate["site"])
-                step.resources.append(ResourceLink(
-                    title=_shorten(candidate["title"], 200),
-                    url=candidate["url"],
-                    site=candidate["site"],
-                    note=None,
-                ))
+        words = _role_words(" ".join([step.gap or "", step.goal or ""]))
+        gap_stack = _stack_of(" ".join([step.gap or "", step.goal or ""]))
+        available = [c for c in candidates if c["url"] not in used_urls]
+        scored = sorted(
+            ((material_score(c, words, gap_stack), c) for c in available),
+            key=lambda pair: (-pair[0], pair[1]["url"]))
+        # Only material that actually fits the gap is offered. If nothing scores
+        # above zero the step keeps whatever is left, so it still renders, but a
+        # good step is never padded out to the cap with career-exploration pages.
+        fitting = [c for score, c in scored if score >= 1]
+        # The last resort offers neutral links only. Anything that contradicts
+        # the gap's stack is out even here, so a Go course is never offered for
+        # a FastAPI gap just because nothing better was crawled.
+        neutral = [c for score, c in scored if score > -10]
+        pool[id(step)] = fitting or neutral
+
+    while any(len(step.resources) < limits["per_step"] for step in steps):
+        served = False
+        for step in steps:
+            if len(step.resources) >= limits["per_step"]:
+                continue
+            seen_sites = {r.site for r in step.resources}
+            # A provider this step has not used yet, then anything left.
+            pick = next((c for c in pool[id(step)]
+                         if c["url"] not in used_urls and c["site"] not in seen_sites), None)
+            if pick is None:
+                pick = next((c for c in pool[id(step)]
+                             if c["url"] not in used_urls), None)
+            if pick is None:
+                continue
+            used_urls.add(pick["url"])
+            step.resources.append(ResourceLink(
+                title=_shorten(pick["title"], 200),
+                url=pick["url"],
+                site=pick["site"],
+                note=None,
+            ))
+            served = True
+        if not served:
+            break
+    steps = [step for step in steps if step.resources]
     return steps[: limits["steps"]], bool(payload)
 
 

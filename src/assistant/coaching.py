@@ -97,7 +97,10 @@ def fallback(items, job_profile=None):
         if tip not in result["practice_plan"]:
             result["practice_plan"].append(tip)
     result["practice_plan"] = result["practice_plan"][:MAX_OVERVIEW_ITEMS]
-    if not result["practice_plan"]:
+    # Only offer practice when there is a gap to work on. A candidate who met
+    # every criterion should be sent to the pay range and the apply links, not
+    # told to practise something they already demonstrated.
+    if not result["practice_plan"] and weak:
         result["practice_plan"] = ["Take one criterion from above and rebuild your answer around a single "
                                    "real situation: what you did, why, and how you checked it worked."]
     if missing:
@@ -131,6 +134,8 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
                 "Keep it short and general: summary at most 2 sentences; strengths, weaknesses and practice_plan "
                 "at most 3 items each, one sentence (max 25 words) per item, describing themes across answers. "
                 "Do not write one item per question and do not repeat per-question feedback. "
+                 "When there are no gaps, return an EMPTY practice_plan: a candidate who met every "
+                 "criterion must not be told to practise. "
                 "jd_alignment: at most 3 met and 3 gaps; basis/gap_detail is a short phrase citing Q numbers. "
                 "If previous_assessments are supplied, also return comparison {summary, improved_areas, remaining_gaps}. "
                 "Compare only assessed answers to the same question. Cite Q numbers, never numeric scores. "
