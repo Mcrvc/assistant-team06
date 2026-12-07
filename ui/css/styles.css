@@ -5153,86 +5153,60 @@ body.has-loading { overflow: hidden; }
   --yori-card-border: #b8d7dc;
   --yori-card-bg: var(--soft);
   --yori-message: var(--ink);
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 18px;
+  text-align: center;
+  gap: 10px;
   box-sizing: border-box;
 }
 .yori-state-pod {
   position: relative;
   display: flex;
-  min-height: 164px;
-  padding: 10px 8px;
+  min-height: 0;
+  padding: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border: 1.5px solid var(--yori-card-border);
-  border-radius: 16px;
-  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #f0f7f6 68%, #dcebe9 100%);
-  box-shadow: 0 3px 12px rgba(32, 61, 67, 0.04);
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   isolation: isolate;
 }
 .yori-state-sprite {
   position: relative;
   z-index: 1;
   display: flex;
-  width: 128px;
-  height: 138px;
+  width: 112px;
+  height: 124px;
   align-items: center;
   justify-content: center;
 }
 .yori-state-sprite .robot-sprite {
-  width: 112px;
-  height: 124px;
+  width: 104px;
+  height: 116px;
   animation: none;
   transform-origin: 80px 150px;
 }
 .yori-mascot-name {
-  z-index: 2;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  color: #245b65;
-  text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #c2dbd8;
-  border-radius: 999px;
-  padding: 2px 10px;
+  display: none;
 }
 .yori-speech-card {
   position: relative;
   display: flex;
-  min-height: 100px;
-  padding: 18px 22px;
+  min-height: 0;
+  padding: 0;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid var(--yori-card-border);
-  border-radius: 18px;
-  background: var(--yori-card-bg);
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
-.yori-speech-tail {
-  position: absolute;
-  top: 50%;
-  left: -10px;
-  width: 0;
-  height: 0;
-  transform: translateY(-50%);
-  border-top: 9px solid transparent;
-  border-bottom: 9px solid transparent;
-  border-right: 11px solid var(--yori-card-border);
-}
+.yori-speech-tail,
 .yori-speech-tail::after {
-  content: "";
-  position: absolute;
-  top: -7.5px;
-  left: 2px;
-  width: 0;
-  height: 0;
-  border-top: 7.5px solid transparent;
-  border-bottom: 7.5px solid transparent;
-  border-right: 9.5px solid var(--yori-card-bg);
+  display: none;
 }
 .coaching-empty-copy {
   display: flex;
@@ -5246,130 +5220,148 @@ body.has-loading { overflow: hidden; }
   max-width: 360px;
   margin: 0;
   color: var(--yori-message);
-  font-size: 16px;
+  font-size: 0;
   font-weight: 650;
-  line-height: 1.45;
+  line-height: 0;
   text-align: center;
+}
+.coaching-empty-message::after {
+  display: inline;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: nowrap;
 }
 .coaching-empty-subtext {
-  max-width: 360px;
-  margin: 0;
-  color: var(--yori-subtext, #5d7073);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  text-align: center;
+  display: none;
 }
+.coaching-empty-state--all-skipped .coaching-empty-message::after { content: "No questions answered yet"; }
+.coaching-empty-state--practice .coaching-empty-message::after { content: "Needs stronger examples"; }
+.coaching-empty-state--aced .coaching-empty-message::after { content: "All criteria met"; }
+/* Yori is injected as an inline <svg>, so its internal groups can animate too. */
 .coaching-empty-state--all-skipped {
   width: 100%;
   margin: 16px 0;
-  padding: 18px;
-  border: 1px solid #cbd5e1;
-  border-radius: 14px;
-  background: #f8fafc;
-}
-.coaching-empty-state--all-skipped {
-  --yori-card-border: #cbd5e1;
-  --yori-card-bg: #f8fafc;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   --yori-message: #475569;
-  --yori-subtext: #64748b;
-}
-.coaching-empty-state--all-skipped .yori-state-pod {
-  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #f8fafc 68%, #e2e8f0 100%);
 }
 .coaching-empty-state--all-skipped .yori-state-sprite .robot-sprite {
-  filter: grayscale(0.5) saturate(0.7);
-  opacity: 0.9;
-  animation: yori-confused-sway 3.6s ease-in-out infinite;
+  filter: grayscale(60%) opacity(0.85);
+  transform-origin: 80px 150px;
+  animation: yori-sad-slump 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 .coaching-empty-state--all-skipped .robot-head-group {
-  transform-origin: 80px 92px;
-  animation: yori-head-question 3.6s ease-in-out infinite;
+  animation: none;
 }
-@keyframes yori-confused-sway {
-  0%, 100% { transform: rotate(-4deg) translateY(0); }
-  25% { transform: rotate(1deg) translateY(-2px); }
-  50% { transform: rotate(4deg) translateY(0); }
-  75% { transform: rotate(-1deg) translateY(1px); }
+.coaching-empty-state--all-skipped .robot-eyes {
+  transform: scaleY(0.72);
+  transform-origin: 80px 60px;
 }
-@keyframes yori-head-question {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(3deg); }
+.coaching-empty-state--all-skipped .robot-mouth-idle {
+  transform: scaleY(-1);
+  transform-origin: 80px 74px;
 }
-.coaching-empty-state--practice {
-  --yori-card-border: #fde68a;
-  --yori-card-bg: #fffbeb;
-  --yori-message: #b45309;
-  --yori-subtext: #92400e;
-}
-.coaching-empty-state--practice .yori-state-pod {
-  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #fffbeb 68%, #fef3c7 100%);
-  box-shadow: 0 6px 18px rgba(180, 83, 9, 0.1);
-}
-.coaching-empty-state--practice .yori-state-sprite .robot-sprite {
-  animation: yori-encouraging-nod 2.4s ease-in-out infinite;
-}
-.coaching-empty-state--practice .robot-antenna-orb {
-  animation: yori-warm-pulse 2.4s ease-in-out infinite;
-}
-@keyframes yori-encouraging-nod {
-  0%, 100% { transform: translateY(0) scale(1); }
-  25% { transform: translateY(-3px) scale(1.03) rotate(1deg); }
-  50% { transform: translateY(0) scale(1); }
-  75% { transform: translateY(-2px) scale(1.02) rotate(-1deg); }
-}
-@keyframes yori-warm-pulse {
-  0%, 100% { fill: #d7a76a; filter: drop-shadow(0 0 2px #e0b070); }
-  50% { fill: #f0c987; filter: drop-shadow(0 0 8px #edb45a); }
-}
-.coaching-empty-state--aced {
-  --yori-card-border: #a7f3d0;
-  --yori-card-bg: #ecfdf5;
-  --yori-message: #047857;
-  --yori-subtext: #065f46;
-}
-.coaching-empty-state--aced .yori-state-pod {
-  background: radial-gradient(circle at 50% 28%, #ffffff 0%, #ecfdf5 68%, #d1fae5 100%);
-  box-shadow: 0 8px 22px rgba(4, 120, 87, 0.12);
-}
-.coaching-empty-state--aced .yori-state-sprite .robot-sprite {
-  animation: yori-celebrate-bounce 1.6s cubic-bezier(0.3, 0.7, 0.4, 1) infinite;
-}
-.coaching-empty-state--aced .yori-state-pod::before,
-.coaching-empty-state--aced .yori-state-pod::after {
+.coaching-empty-state--all-skipped .robot-antenna-orb { fill: #aab8c2; }
+.coaching-empty-state--all-skipped .yori-state-sprite::before,
+.coaching-empty-state--all-skipped .yori-state-sprite::after {
+  content: "";
   position: absolute;
   z-index: 2;
-  color: #e0a93b;
-  animation: yori-sparkle 1.8s ease-in-out infinite;
+  width: 6px;
+  height: 8px;
+  border-radius: 60% 60% 60% 0;
+  background: #94a9b8;
   pointer-events: none;
+  animation: yori-teardrop 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-.coaching-empty-state--aced .yori-state-pod::before {
-  content: "✦";
-  top: 22px;
-  left: 14px;
-  font-size: 18px;
+.coaching-empty-state--all-skipped .yori-state-sprite::before { top: 48px; left: 41px; }
+.coaching-empty-state--all-skipped .yori-state-sprite::after { top: 48px; right: 33px; animation-delay: 1.1s; }
+@keyframes yori-sad-slump {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
 }
-.coaching-empty-state--aced .yori-state-pod::after {
-  content: "★";
-  right: 13px;
-  bottom: 30px;
-  font-size: 14px;
-  animation-delay: 0.6s;
+@keyframes yori-teardrop {
+  0% { opacity: 0; transform: translateY(0) rotate(-45deg) scale(0.7); }
+  30% { opacity: 0.9; transform: translateY(4px) rotate(-45deg) scale(1); }
+  100% { opacity: 0; transform: translateY(10px) rotate(-45deg) scale(0.8); }
 }
-@keyframes yori-celebrate-bounce {
-  0%, 100% { transform: translateY(0) scale(1, 1); }
-  35% { transform: translateY(-12px) scale(0.96, 1.04); }
-  60% { transform: translateY(0) scale(1.06, 0.94); }
-  75% { transform: translateY(-4px) scale(0.99, 1.01); }
+
+.coaching-empty-state--practice {
+  --yori-message: #b45309;
 }
-@keyframes yori-sparkle {
-  0%, 100% { opacity: 0; transform: translateY(4px) scale(0.7) rotate(0deg); }
-  50% { opacity: 1; transform: translateY(-4px) scale(1.1) rotate(20deg); }
+.coaching-empty-state--practice .yori-state-sprite .robot-sprite {
+  animation: none;
 }
+.coaching-empty-state--practice .robot-head-group {
+  animation: none;
+}
+.coaching-empty-state--practice .robot-antenna-orb {
+  animation: yori-warm-pulse 1s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+.coaching-empty-state--practice .robot-eyes {
+  transform-origin: 80px 60px;
+  animation: yori-slow-blink 3.4s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+.coaching-empty-state--practice .robot-mouth-idle {
+  transform: scaleY(0.8);
+  transform-origin: 80px 74px;
+}
+@keyframes yori-warm-pulse {
+  0%, 100% { fill: #d7a76a; }
+  50% { fill: #e8b66b; }
+}
+@keyframes yori-slow-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.1); }
+  98% { transform: scaleY(1); }
+}
+
+.coaching-empty-state--aced {
+  --yori-message: #047857;
+}
+.coaching-empty-state--aced .yori-state-sprite .robot-sprite {
+  transform-origin: 80px 150px;
+  animation: yori-joy-hop 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+.coaching-empty-state--aced .robot-eyes { animation: none; }
+.coaching-empty-state--aced .robot-mouth-idle { display: none; }
+.coaching-empty-state--aced .robot-mouth-open {
+  display: block;
+}
+.coaching-empty-state--aced .robot-antenna-orb { fill: #5cc2a5; }
+.coaching-empty-state--aced .robot-arm-right,
+.coaching-empty-state--aced .robot-arm-left {
+  animation: none;
+}
+.coaching-empty-state--aced .yori-state-pod::before,
+.coaching-empty-state--aced .yori-state-pod::after,
+.coaching-empty-state--aced .yori-state-sprite::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  width: 7px;
+  height: 7px;
+  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  pointer-events: none;
+  animation: yori-sparkle-pop 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+.coaching-empty-state--aced .yori-state-pod::before { top: 18px; left: 12px; background: #d9a441; }
+.coaching-empty-state--aced .yori-state-pod::after { top: 46px; right: 10px; background: #0f9d74; animation-delay: 0.35s; }
+.coaching-empty-state--aced .yori-state-sprite::after { top: 6px; right: 14px; background: #d9a441; animation-delay: 0.6s; }
+@keyframes yori-joy-hop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes yori-sparkle-pop {
+  0%, 100% { opacity: 0; transform: scale(0.4) rotate(0deg); }
+  45% { opacity: 1; transform: scale(1.15) rotate(45deg); }
+}
+
 @media (max-width: 720px) {
-  .yori-state-card { grid-template-columns: 1fr; justify-items: center; gap: 12px; }
-  .yori-speech-card { width: 100%; }
-  .yori-speech-tail { top: -10px; left: 50%; transform: translateX(-50%) rotate(90deg); }
+  .yori-state-sprite { width: 104px; height: 116px; }
+  .yori-state-sprite .robot-sprite { width: 96px; height: 106px; }
 }
 
 /* Crawled pay/job/practice material inside the coaching panel. */
