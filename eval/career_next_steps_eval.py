@@ -78,6 +78,7 @@ def check_case(case: dict, result: dict, recorder: RecordingSearch) -> dict:
     expect = case["expect"]
     crawled = recorder.urls
     checks: dict[str, float] = {}
+    expected_steps = expect.get("expected_steps", 0)
 
     job_links = result.get("job_links") or []
     steps = result.get("learning_path") or []
@@ -105,12 +106,16 @@ def check_case(case: dict, result: dict, recorder: RecordingSearch) -> dict:
                 - {None}) / max(1, expect["job_sites_min_distinct"]))
     checks["job_link_count"] = 1.0 if len(job_links) >= expect["min_job_links"] else (
         len(job_links) / max(1, expect["min_job_links"]))
-    checks["learning_site_coverage"] = min(
-        1.0, len({cr._site_label(r["url"], cr.LEARNING_SITES) for r in learn_links}
-                - {None}) / max(1, expect.get("learning_sites_min_distinct", 0)))
+    if expected_steps == 0:
+        # A candidate with no gaps correctly gets no material, so site spread
+        # is not a thing to measure.
+        checks["learning_site_coverage"] = 1.0
+    else:
+        checks["learning_site_coverage"] = min(
+            1.0, len({cr._site_label(r["url"], cr.LEARNING_SITES) for r in learn_links}
+                    - {None}) / max(1, expect.get("learning_sites_min_distinct", 0)))
 
     # --- roadmap structure ------------------------------------------------
-    expected_steps = expect.get("expected_steps", 0)
     checks["step_count"] = 1.0 if len(steps) == expected_steps else (
         len(steps) / expected_steps if expected_steps else (1.0 if not steps else 0.0))
     checks["steps_have_goals"] = 1.0 if all(s.get("goal", "").strip() for s in steps) else 0.0

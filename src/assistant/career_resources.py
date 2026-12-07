@@ -202,6 +202,8 @@ def _candidates(
         label = _site_label(url, table)
         if label is None:
             continue
+        if not _is_posting(url):
+            continue
         # TinyFish packs the page title on the first line, the snippet below it.
         raw = str(getattr(chunk, "text", "") or "")
         lines = [line.strip() for line in raw.splitlines() if line.strip()]
@@ -401,6 +403,23 @@ _VN_LOCALE_TEXT = re.compile(
 _VN_LOCALE_HOSTS = ("itviec.com", "vietnamworks.com", "viecremote.com")
 
 
+# LinkedIn paths that are not job postings: a feed post, a profile, a
+# company page or a saved search all look like links and none of them are.
+_NOT_A_POSTING = re.compile(
+    r"/(posts|in|company|pulse|jobs/search|jobs/collections|feed|learning)/|"
+    r"/pub/dir|/school/", re.I)
+
+
+def _is_posting(url: str) -> bool:
+    """True when a URL is a listing a candidate can actually open for a role."""
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return not _NOT_A_POSTING.search(parts.path)
+
+
 def _posting_specificity(url: str) -> int:
     """2 for a concrete posting, 1 for a listing page, 0 for a search/filter URL.
 
@@ -456,16 +475,34 @@ def _monthly_vnd(figure: str, clause: str) -> tuple[float, str] | None:
     """
     blob = f"{figure} {clause}"
     upper = blob.upper()
-    endpoints = re.findall(r"\d{1,3}(?:[.,]\d{3})+|\d+(?:\.\d+)?", figure)
-    if not endpoints:
-        return None
-    amounts = [a for a in (_parse_amount(e) for e in endpoints) if a and a > 0]
+    # Read each endpoint with what directly follows it. Two rules make this
+    # correct for the shapes that actually occur:
+    #
+    # * "M"/"tr"/"trieu" only means millions immediately after a number.
+    #   Scanning the whole figure instead makes "from 340 USD" scale by a
+    #   million, because "fro**m**" ends in an m.
+    # * A range shares one unit: in "12-18M" only the second endpoint is
+    #   followed by the M, but both are millions.
+    # * A decimal comma is one number, so "18,1 trieu" must not be split into
+    #   18 and 1 trieu.
+    raw_endpoints = re.findall(r"\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?", figure)
+    scaled = any(
+        # Sources write "triệu", "trieu" and "tri eu" for the same unit.
+        re.match(r"(?:m\b|tr\b|trieu|tri\u1ec7u)",
+                 figure[match.end():].lstrip(), re.I)
+        for match in re.finditer(
+            r"\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?", figure)
+    )
+    amounts = []
+    for token in raw_endpoints:
+        amount = _parse_amount(token)
+        if not amount or amount <= 0:
+            continue
+        if scaled:
+            amount *= 1_000_000
+        amounts.append(amount)
     if not amounts:
         return None
-
-    # "M", "tr", "trieu" anywhere in the figure scale every endpoint.
-    if re.search(r"(?:m\b|tr\b|tri\u1ec7u)", figure, re.I):
-        amounts = [a * 1_000_000 for a in amounts]
 
     if "USD" in upper or "$" in blob:
         currency = "USD"
@@ -487,6 +524,79 @@ def _monthly_vnd(figure: str, clause: str) -> tuple[float, str] | None:
     return monthly, currency
 
 
+_LEVEL_WORDS = {
+    "intern": ("intern", "internship", "fresher", "entry"),
+    "junior": ("junior", "entry", "0-2", "fresher", "new grad", "beginner"),
+    "mid": ("mid", "middle", "2-4", "3-5", "intermediate"),
+    "senior": ("senior", "5-8", "6+", "experienced"),
+    "staff": ("staff", "principal", "lead", "expert"),
+}
+
+
+def _level_context(job_profile: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
+    """The candidate's level and the words a source uses for it."""
+    level = str((job_profile or {}).get("level") or "").strip().casefold()
+    return level, _LEVEL_WORDS.get(level, ()) if level else ()
+
+
+def _level_relevant(clause: str, level: str, aliases: Sequence[str]) -> bool:
+    """True when a pay clause speaks about the candidate's own seniority.
+
+    A "senior" band must not set a "junior" candidate's expectation, and vice
+    versa. When the source names no level at all it is accepted, because a
+    role-wide figure is still the best evidence available.
+    """
+    if not level or not aliases:
+        return True
+    text = clause.casefold()
+    if any(alias in text for alias in aliases):
+        return True
+    for other, words in _LEVEL_WORDS.items():
+        if other == level:
+            continue
+        if any(word in text for word in words):
+            return False
+    return True
+
+
+# Hosts that quote a salary but are not a pay source. A Facebook post or a
+# forum thread repeating a figure is not evidence the candidate can rely on.
+# Words that almost any role page contains, and that therefore prove nothing
+# about which role a pay figure belongs to.
+_GENERIC_ROLE_WORDS = frozenset({
+    "engineer", "developer", "engine", "develop", "software", "tech",
+    "technology", "analyst", "specialist", "manager", "consultant",
+    "designer", "scientist", "intern", "junior", "senior", "mid", "staff",
+    "level", "role", "position", "job", "salary", "vietnam", "viet", "nam",
+    "company", "team", "work", "experience", "year", "month", "hcm", "hanoi",
+})
+
+_NOT_A_PAY_SOURCE = (
+    "facebook.com", "fb.com", "youtube.com", "youtu.be", "reddit.com",
+    "quora.com", "twitter.com", "x.com", "tiktok.com", "instagram.com",
+    "pinterest.com", "medium.com", "blogspot.com",
+    "wordpress.com", "telegram.org", "discord.com",
+)
+
+# LinkedIn is the mixed case: a job posting there is a primary pay source, a
+# feed post or a profile is not.
+_LINKEDIN_PATH_OK = re.compile(r"^/jobs/")
+
+
+def is_pay_source(url: str) -> bool:
+    host = host_of(url)
+    if not host:
+        return False
+    if host == "linkedin.com" or host.endswith(".linkedin.com"):
+        from urllib.parse import urlsplit
+        try:
+            return bool(_LINKEDIN_PATH_OK.match(urlsplit(url).path))
+        except ValueError:
+            return False
+    return not any(host == bad or host.endswith("." + bad)
+                   for bad in _NOT_A_PAY_SOURCE)
+
+
 def _role_relevant(clause: str, context: Sequence[str]) -> bool:
     """True when a clause is about this role, not an unrelated one.
 
@@ -500,11 +610,23 @@ def _role_relevant(clause: str, context: Sequence[str]) -> bool:
     # "backend" all reach the same token.
     words = {w for w in re.split(r"[^a-z0-9]+", clause.casefold()) if len(w) >= 3}
     wanted = {w.casefold() for w in context if len(w) >= 3}
-    return bool(words & wanted)
+    if not wanted:
+        return True
+    shared = words & wanted
+    if not shared:
+        return False
+    if len(shared) >= 2:
+        return True
+    # One shared word is enough only when the role has nothing else to give:
+    # otherwise "Curator" would match a museum curator's page for a quantum
+    # reliability role, and "Engineer" would match almost any tech salary.
+    distinctive = {w for w in wanted if w not in _GENERIC_ROLE_WORDS}
+    return not distinctive
 
 
 def extract_salary_facts(
-    chunks: Sequence[Any], context: Sequence[str] | None = None
+    chunks: Sequence[Any], context: Sequence[str] | None = None,
+    level: tuple[str, Sequence[str]] | None = None
 ) -> list[dict[str, str]]:
     """Pull money figures with the clause they came from. Deterministic, no LLM.
 
@@ -543,13 +665,26 @@ def extract_salary_facts(
                 if _monthly_vnd(figure, window) is None:
                     continue
                 # The evidence must be about this role, not an unrelated one.
+                # Seniority is a ranking signal, not a filter: a junior figure
+                # on a page that also mentions a senior band must survive, or
+                # the candidate gets no pay signal at all.
                 if context and not _role_relevant(window, context):
                     continue
+                # A social post or forum thread quoting a number is not a pay
+                # source, however relevant its wording is.
+                if not is_pay_source(url):
+                    continue
+                magnitude = _monthly_vnd(figure, window)
                 facts.append({
                     "figure": figure[:80],
                     "snippet": clause,
                     "source": url,
                     "digits": _digits(clause),
+                    "level_match": bool(level and level[0]
+                                        and _level_relevant(window, level[0], level[1])),
+                    # The search is Vietnam-scoped, so VND is the expected unit
+                    # and a USD figure needs a second source to be believed.
+                    "currency": magnitude[1] if magnitude else None,
                 })
                 break
     # One fact per clause: the widest figure wins, so "12-18M VND" replaces a
@@ -560,8 +695,12 @@ def extract_salary_facts(
         if key not in per_clause or len(fact["figure"]) > len(per_clause[key]["figure"]):
             per_clause[key] = fact
     facts = list(per_clause.values())
-    # Rank: figures covering more numbers first, then longer (more specific).
-    facts.sort(key=lambda fact: (-len(fact["digits"]), -len(fact["figure"])))
+    # Rank: the candidate's own seniority first, then VND over other currencies
+    # (the search is Vietnam-scoped), then figures covering more numbers, then
+    # the longer/specific one.
+    facts.sort(key=lambda fact: (-int(fact.get("level_match", False)),
+                                 fact.get("currency") != "VND",
+                                 -len(fact["digits"]), -len(fact["figure"])))
     return facts[:8]
 
 
@@ -687,6 +826,20 @@ def _note(text: str | None, limit: int = 300) -> str | None:
 # ---------------------------------------------------------------------------
 # Gaps
 # ---------------------------------------------------------------------------
+def clean_gap(text: str) -> str:
+    """Make a gap label readable as a roadmap heading.
+
+    ``weaknesses`` entries arrive as "Needs a clearer example: Write unit tests
+    (Q2, Q4)." - the wrapper and the question tags are coaching bookkeeping,
+    not something a candidate should read as the thing to practise.
+    """
+    value = " ".join(str(text or "").split())
+    value = re.sub(r"^needs a clearer example:\s*", "", value, flags=re.I)
+    value = re.sub(r"\s*\(\s*Q\d+(?:\s*,\s*Q\d+)*\s*\)\s*", "", value)
+    value = re.sub(r"\bQ\d+\b", "", value)
+    return " ".join(value.split()).strip(" .,;:-")
+
+
 def gaps_of(coaching: dict[str, Any]) -> list[str]:
     """The assessed gaps, de-duplicated, in report order.
 
@@ -703,12 +856,19 @@ def gaps_of(coaching: dict[str, Any]) -> list[str]:
             raw.append(value or detail)
     for value in coaching.get("weaknesses") or []:
         raw.append(str(value or "").strip())
+    # Clean every label first, then drop the ones that merely restate another
+    # gap: weaknesses and jd_alignment.gaps routinely describe the same missing
+    # criterion twice, and a roadmap with a duplicate step is not useful.
+    cleaned = [clean_gap(value) for value in raw]
     seen: set[str] = set()
     unique: list[str] = []
-    for value in raw:
-        if value and value.casefold() not in seen:
-            seen.add(value.casefold())
-            unique.append(value)
+    for value in cleaned:
+        if not value or value.casefold() in seen:
+            continue
+        if any(_same_step(value, kept) for kept in unique):
+            continue
+        seen.add(value.casefold())
+        unique.append(value)
     return unique
 
 
@@ -803,6 +963,10 @@ def _enrich(
         ).model_dump()
 
     keyword_blob = " ".join(terms) if terms else role
+    # One role vocabulary shared by the job filter and the salary grounding:
+    # both must decide whether a crawled clause is about this role.
+    level, level_aliases = _level_context(job_profile)
+    role_context = [w for w in re.findall(r"\w{3,}", role)] + list(terms)
     state: dict[str, Any] = {"used_fallback": True, "generated_by": "rule"}
 
     # --- Stage 1: where to apply -------------------------------------------
@@ -816,25 +980,37 @@ def _enrich(
         if len(job_candidates) >= limits["job_links"] * 3:
             break
 
+    # If an allowed board contributed nothing usable, ask for it once more
+    # with a narrower query rather than presenting three boards out of four.
+    covered = {c["site"] for c in job_candidates}
+    for site in JOB_SITES:
+        if site in covered or deadline.expired():
+            continue
+        chunks = _search(
+            f"{role} {keyword_blob} jobs in Vietnam {site}",
+            deadline=deadline, search=search, label="jobs-retry")
+        job_candidates.extend(_candidates(chunks, JOB_SITES, 24, seen))
+
     job_links, job_llm = _build_job_links(
         _prefer_local(job_candidates, limits["job_links"]), role, keyword_blob,
         deadline=deadline, complete=complete, limit=limits["job_links"],
+        role_words=role_context,
     )
 
     # --- Stage 2: pay signal ------------------------------------------------
-    salary_context = [w for w in re.findall(r"\w{3,}", role)] + terms
     salary_chunks = []
     for query in _salary_queries(role, keyword_blob):
         if deadline.expired():
             break
         chunks = _search(query, deadline=deadline, search=search, label="salary")
         salary_chunks.extend(chunks)
-        if len(extract_salary_facts(salary_chunks, salary_context)) >= 4:
+        if len(extract_salary_facts(salary_chunks, role_context)) >= 4:
             break
 
-    salary = _build_salary(
+    salary, salary_llm = _build_salary(
         salary_chunks, role, keyword_blob,
-        deadline=deadline, complete=complete, role_words=salary_context,
+        deadline=deadline, complete=complete, role_words=role_context,
+        level_pair=(level, level_aliases) if level else None,
     )
 
     # --- Stage 3: practice material (only when gaps exist) ------------------
@@ -863,7 +1039,9 @@ def _enrich(
             deadline=deadline, complete=complete, limits=limits,
         )
 
-    used_llm = job_llm or material_llm or salary.get("confidence") == "reported"
+    # Only the stages where the provider actually answered count as model
+    # output: a deterministic salary must not be labelled "nvidia".
+    used_llm = job_llm or material_llm or salary_llm
     if used_llm:
         state.update(used_fallback=False, generated_by="nvidia")
 
@@ -908,11 +1086,31 @@ def _salary_queries(role: str, keywords: str) -> list[str]:
 
 
 def _material_queries(gap: str, role: str) -> list[str]:
+    """One generic query plus one per allowed learning site.
+
+    The same lesson as the job links: naming a site is what makes the engine
+    return it, so a generic query alone leaves Khan Academy and YouTube
+    unrepresented.
+    """
     focus = " ".join(role.split()[:3])
-    return [
-        f"{gap} {focus} course udemy coursera khan academy",
-        f"learn {gap} for {focus} step by step tutorial youtube",
-    ]
+    queries = [f"{gap} {focus} course udemy coursera".strip()]
+    for site in LEARNING_SITES:
+        queries.append(f"{gap} {focus} course {site}".strip())
+    return queries
+
+
+def _role_words(text: str) -> set[str]:
+    """Prefix-ish tokens of a role/title, for tolerant matching.
+
+    "Quant jobs" must still match a "Quantum Reliability Curator" role, while
+    "Frontend Developer" must not match a "Backend Engineer" role.
+    """
+    words = set()
+    for token in re.split(r"[^a-z0-9]+", str(text or "").casefold()):
+        if len(token) >= 4:
+            words.add(token)
+            words.add(token[:4])
+    return words
 
 
 def _build_job_links(
@@ -923,10 +1121,36 @@ def _build_job_links(
     deadline: _Deadline,
     complete: Callable[..., Any] | None,
     limit: int,
+    role_words: Sequence[str] | None = None,
 ) -> tuple[list[ResourceLink], bool]:
     """Rank the crawled links. Falls back to deterministic relevance order."""
     if not candidates:
         return [], False
+
+    # A posting whose title shares nothing with the role is not an apply link
+    # for this candidate. Applied per site, though: a global filter that drops
+    # ITViec and VietnamWorks would leave LinkedIn as the only board, which is
+    # the single-site panel the round-robin exists to prevent.
+    wanted = _role_words(" ".join([role] + list(role_words or [])))
+
+    def ranking(items: Sequence[dict]) -> list[dict]:
+        return [1 if _role_words(c["title"]) & wanted else 0 for c in items]
+
+    if any(ranking(candidates)):
+        reordered: list[dict] = []
+        for site in JOB_SITES:
+            on_site = [c for c in candidates if c["site"] == site]
+            if not on_site:
+                continue
+            scores = ranking(on_site)
+            reordered.extend([c for c, s in zip(on_site, scores) if s])
+            if not any(scores):
+                # Nothing relevant here, but dropping the site would remove it
+                # from the panel entirely, so keep it last.
+                reordered.extend(on_site)
+        # Any site not in JOB_SITES (defensive) keeps its order.
+        reordered.extend(c for c in candidates if c["site"] not in JOB_SITES)
+        candidates = reordered
 
     payload = None
     if complete is not None and not deadline.expired():
@@ -1001,10 +1225,11 @@ def _build_salary(
     deadline: _Deadline,
     complete: Callable[..., Any] | None,
     role_words: Sequence[str] | None = None,
+    level_pair: tuple[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
-    facts = extract_salary_facts(chunks, role_words)
+    facts = extract_salary_facts(chunks, role_words, level_pair)
     if not facts:
-        return {}
+        return {}, False
 
     payload = None
     if complete is not None and not deadline.expired():
@@ -1045,14 +1270,37 @@ def _build_salary(
         currency = currency or _guess_currency(range_text)
 
     if not grounded:
-        return {}
+        return {}, payload is not None
+    chosen_currency = (currency or _guess_currency(range_text))[:20]
+    # A single foreign-currency source is not enough to set an expectation: an
+    # unrelated "$340" is exactly what a one-source search result looks like.
+    if chosen_currency != "VND" and len(grounded["sources"]) < 2:
+        vnd_facts = [f for f in facts if f.get("currency") == "VND"]
+        if vnd_facts:
+            vnd = vnd_facts[0]
+            range_text = vnd["figure"]
+            basis = _note(vnd["snippet"], 400)
+            chosen_currency = "VND"
+            grounded = {"sources": [vnd["source"]]}
     return {
         "range_text": range_text[:200],
-        "currency": (currency or _guess_currency(range_text))[:20],
-        "basis": basis,
+        "currency": chosen_currency,
+        "basis": _cite_source(basis, grounded["sources"][0]),
         "sources": grounded["sources"][:5],
         "confidence": "reported",
-    }
+    }, payload is not None
+
+
+def _cite_source(basis: str | None, source: str | None) -> str | None:
+    """Prefix a basis with its host, so the candidate can judge the source."""
+    text = _note(basis, 400)
+    if not source:
+        return text
+    host = host_of(source)
+    if not host:
+        return text
+    prefix = f"Reported by {host}"
+    return f"{prefix}: {text}" if text else prefix
 
 
 def _guess_currency(range_text: str) -> str:
@@ -1104,6 +1352,10 @@ def _build_learning_path(
                 index = pick["index"]
                 if not 0 <= index < len(candidates):
                     continue
+                # Prefer a provider this step has not used yet, so a roadmap
+                # does not become three Coursera links in a row.
+                if any(r.site == candidates[index]["site"] for r in resources):
+                    continue
                 candidate = candidates[index]
                 if candidate["url"] in used_urls:
                     continue
@@ -1131,18 +1383,24 @@ def _build_learning_path(
         if step.resources:
             continue
         filled: list[ResourceLink] = []
-        for candidate in candidates:
-            if candidate["url"] in used_urls:
-                continue
-            used_urls.add(candidate["url"])
-            filled.append(ResourceLink(
-                title=_shorten(candidate["title"], 200),
-                url=candidate["url"],
-                site=candidate["site"],
-                note=None,
-            ))
-            if len(filled) >= limits["per_step"]:
-                break
+        seen_sites: set[str] = set()
+        # Two passes: fresh providers first, then anything left.
+        for prefer_fresh in (True, False):
+            for candidate in candidates:
+                if len(filled) >= limits["per_step"]:
+                    break
+                if candidate["url"] in used_urls:
+                    continue
+                if prefer_fresh and candidate["site"] in seen_sites:
+                    continue
+                used_urls.add(candidate["url"])
+                seen_sites.add(candidate["site"])
+                filled.append(ResourceLink(
+                    title=_shorten(candidate["title"], 200),
+                    url=candidate["url"],
+                    site=candidate["site"],
+                    note=None,
+                ))
         step.resources = filled
 
     # Pass 2: gaps with no step at all still get one, so an unmodelled gap is
@@ -1153,18 +1411,23 @@ def _build_learning_path(
         if any(_same_step(step.gap, gap) for step in steps if step.resources):
             continue
         resources = []
-        for candidate in candidates:
-            if candidate["url"] in used_urls:
-                continue
-            used_urls.add(candidate["url"])
-            resources.append(ResourceLink(
-                title=_shorten(candidate["title"], 200),
-                url=candidate["url"],
-                site=candidate["site"],
-                note=None,
-            ))
-            if len(resources) >= limits["per_step"]:
-                break
+        seen_sites: set[str] = set()
+        for prefer_fresh in (True, False):
+            for candidate in candidates:
+                if len(resources) >= limits["per_step"]:
+                    break
+                if candidate["url"] in used_urls:
+                    continue
+                if prefer_fresh and candidate["site"] in seen_sites:
+                    continue
+                used_urls.add(candidate["url"])
+                seen_sites.add(candidate["site"])
+                resources.append(ResourceLink(
+                    title=_shorten(candidate["title"], 200),
+                    url=candidate["url"],
+                    site=candidate["site"],
+                    note=None,
+                ))
         if resources:
             steps.append(LearningStep(
                 goal=f"Practise: {_shorten(gap, 200)}",
