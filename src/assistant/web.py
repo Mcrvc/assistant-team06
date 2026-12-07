@@ -112,7 +112,7 @@ def create_app(*, service: InterviewService | None = None,
     origins = [origin.strip() for origin in os.environ.get("CORS_ORIGIN", "").split(",")
                if origin.strip() and origin.strip() != "*"]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
-                       allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                        allow_headers=["Content-Type", "Authorization"])
 
     @app.exception_handler(InterviewError)

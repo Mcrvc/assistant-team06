@@ -57,6 +57,25 @@ def test_startup_failure_returns_nonzero(monkeypatch):
     assert web.serve_ui(open_browser=False) == 1
 
 
+def test_cors_preflight_allows_patch_for_configured_origin(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv('CORS_ORIGIN', 'https://yourin.vercel.app')
+    app = web.create_app()
+    with TestClient(app) as client:
+        response = client.options(
+            '/api/interviews/00000000-0000-0000-0000-000000000000',
+            headers={
+                'Origin': 'https://yourin.vercel.app',
+                'Access-Control-Request-Method': 'PATCH',
+                'Access-Control-Request-Headers': 'Authorization, Content-Type',
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers.get('access-control-allow-origin') == 'https://yourin.vercel.app'
+    assert 'PATCH' in response.headers.get('access-control-allow-methods', '')
+
+
 @pytest.mark.slow
 def test_real_cli_serves_backend_without_exposing_fake_login():
     with socket.socket() as probe:
