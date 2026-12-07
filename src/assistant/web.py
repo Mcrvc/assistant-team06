@@ -4,9 +4,12 @@ from assistant.interview_schemas import RetakeRequest, VersionedRequest
 
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import datetime, timezone
 from http import HTTPStatus
+import json
 import os
 from pathlib import Path
+import re
 import threading
 import time
 import webbrowser
@@ -34,6 +37,34 @@ from assistant.tts import DEFAULT_TTS_VOICE, synthesize_tts_response
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_DIR = REPO_ROOT / "ui"
+_TIMING_LOG_LOCK = threading.Lock()
+_INTERVIEW_ANSWERS_RE = re.compile(r"^(/api/interviews/)[^/]+(/answers/)\d+(/.*)?$")
+_INTERVIEW_ID_RE = re.compile(r"^(/api/interviews/)[^/]+(/.*)?$")
+
+
+def normalize_api_path(path: str) -> str:
+    """Collapse dynamic interview IDs and question indices for clean latency grouping."""
+    match = _INTERVIEW_ANSWERS_RE.match(path)
+    if match:
+        return f"{match.group(1)}{{id}}{match.group(2)}{{index}}{match.group(3) or ''}"
+    match = _INTERVIEW_ID_RE.match(path)
+    if match:
+        return f"{match.group(1)}{{id}}{match.group(2) or ''}"
+    return path
+
+
+def _write_pilot_timing(entry: dict) -> None:
+    log_path = os.environ.get("PILOT_TIMING_LOG", "").strip()
+    if not log_path:
+        return
+    target = Path(log_path)
+    try:
+        with _TIMING_LOG_LOCK:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
+    except OSError:
+        pass
 
 
 def handle_api_answer(payload: dict) -> tuple[int, dict]:
@@ -114,6 +145,28 @@ def create_app(*, service: InterviewService | None = None,
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
                        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
                        allow_headers=["Content-Type", "Authorization"])
+
+    @app.middleware("http")
+    async def pilot_timing_middleware(request: Request, call_next):
+        path = request.url.path
+        if not path.startswith("/api/"):
+            return await call_next(request)
+        t0 = time.perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+        finally:
+            duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            _write_pilot_timing({
+                "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "method": request.method,
+                "path": normalize_api_path(path),
+                "status": status_code,
+                "duration_ms": duration_ms,
+            })
+        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
+        return response
 
     @app.exception_handler(InterviewError)
     async def interview_error(request: Request, exc: InterviewError):
