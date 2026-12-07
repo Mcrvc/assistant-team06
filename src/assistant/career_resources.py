@@ -1,4 +1,4 @@
-﻿"""Career next steps for the "Areas to Improve" panel: pay signal, where to
+"""Career next steps for the "Areas to Improve" panel: pay signal, where to
 apply, and what to practise.
 
 This module is deliberately paranoid about fabrication, because it is the one
@@ -257,6 +257,12 @@ _STOPWORDS = {
     "new", "all", "who", "what", "how", "help", "more", "than", "then", "well",
     "good", "strong", "plus", "based", "etc", "incl", "including", "across",
     "skills", "experience", "years", "year", "month", "day", "high", "quality",
+    # Rubric scaffolding: these describe what an answer should do, never what a
+    # course or a job posting is titled after.
+    "explains", "describes", "names", "sensible", "clear", "clearly", "shows",
+    "mentions", "identifies", "demonstrates", "states", "explain", "describe",
+    "name", "such", "using", "used", "uses", "need", "needs", "should", "would",
+    "given", "make", "makes", "made", "take", "takes", "part", "role", "asked",
 }
 
 # Known tooling, so a JD's lowercase skill words survive the stopword filter.
@@ -409,6 +415,13 @@ _NOT_A_POSTING = re.compile(
     r"/(posts|in|company|pulse|jobs/search|jobs/collections|feed|learning)/|"
     r"/pub/dir|/school/", re.I)
 
+# A search-results page is not a resource: "coursera.org/courses?query=fastapi"
+# opens a list the candidate still has to search, exactly like the job boards'
+# own search URLs. urlsplit() drops the leading "?", so the keys themselves are
+# what identifies one.
+_SEARCH_QUERY_KEYS = frozenset({"query", "q", "search", "keyword", "keywords", "s", "term"})
+_SEARCH_STYLE = re.compile(r"/(search|tim-kiem|courses)\?", re.I)
+
 
 def _is_posting(url: str) -> bool:
     """True when a URL is a listing a candidate can actually open for a role."""
@@ -417,7 +430,12 @@ def _is_posting(url: str) -> bool:
         parts = urlsplit(url)
     except ValueError:
         return False
-    return not _NOT_A_POSTING.search(parts.path)
+    if _NOT_A_POSTING.search(parts.path):
+        return False
+    if _SEARCH_STYLE.search(parts.path):
+        return False
+    keys = {kv.split("=", 1)[0].lower() for kv in parts.query.split("&") if kv}
+    return not (keys & _SEARCH_QUERY_KEYS)
 
 
 def _posting_specificity(url: str) -> int:
@@ -549,14 +567,20 @@ def _level_relevant(clause: str, level: str, aliases: Sequence[str]) -> bool:
     if not level or not aliases:
         return True
     text = clause.casefold()
-    if any(alias in text for alias in aliases):
+    # Which levels does this clause actually name? A substring test is not
+    # enough: "mid-senior" contains "mid", so a mid candidate would accept a
+    # range that is really for seniors. Naming the levels explicitly makes the
+    # comparison exact.
+    named = set()
+    for candidate_level, words in _LEVEL_WORDS.items():
+        for word in words:
+            if re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", text):
+                named.add(candidate_level)
+                break
+    if level in named:
         return True
-    for other, words in _LEVEL_WORDS.items():
-        if other == level:
-            continue
-        if any(word in text for word in words):
-            return False
-    return True
+    # Accept a clause only when it states no level at all.
+    return not named
 
 
 # Hosts that quote a salary but are not a pay source. A Facebook post or a
@@ -837,7 +861,10 @@ def clean_gap(text: str) -> str:
     value = re.sub(r"^needs a clearer example:\s*", "", value, flags=re.I)
     value = re.sub(r"\s*\(\s*Q\d+(?:\s*,\s*Q\d+)*\s*\)\s*", "", value)
     value = re.sub(r"\bQ\d+\b", "", value)
-    return " ".join(value.split()).strip(" .,;:-")
+    value = " ".join(value.split())
+    # Strip punctuation from both ends, not just a hand-picked set: "!!!", "..."
+    # and "—" are all as useless as a roadmap heading as "" is.
+    return value.strip(" \t\r\n.,;:-!?()[]{}\"'`~*_/\\|<>@#$%^&+=")
 
 
 def gaps_of(coaching: dict[str, Any]) -> list[str]:
@@ -863,7 +890,11 @@ def gaps_of(coaching: dict[str, Any]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
     for value in cleaned:
-        if not value or value.casefold() in seen:
+        # A label with no letter or digit in it cannot describe anything the
+        # candidate should practise, whatever punctuation it is made of.
+        if not value or not re.search(r"[\w\u00c0-\uffff]", value):
+            continue
+        if value.casefold() in seen:
             continue
         if any(_same_step(value, kept) for kept in unique):
             continue
@@ -983,13 +1014,25 @@ def _enrich(
     # If an allowed board contributed nothing usable, ask for it once more
     # with a narrower query rather than presenting three boards out of four.
     covered = {c["site"] for c in job_candidates}
-    for site in JOB_SITES:
-        if site in covered or deadline.expired():
-            continue
-        chunks = _search(
-            f"{role} {keyword_blob} jobs in Vietnam {site}",
-            deadline=deadline, search=search, label="jobs-retry")
-        job_candidates.extend(_candidates(chunks, JOB_SITES, 24, seen))
+    missing = [s for s in JOB_SITES if s not in covered]
+    if missing and deadline.expired():
+        missing = []
+    for site in missing:
+        if deadline.expired():
+            break
+        for attempt, phrasing in enumerate((
+                f"{role} {keyword_blob} jobs in Vietnam {site}",
+                f"{role} {keyword_blob} careers {site} Vietnam 2026",
+        )):
+            if deadline.expired():
+                break
+            chunks = _search(phrasing, deadline=deadline, search=search,
+                             label=f"jobs-retry{attempt + 1}")
+            added = _candidates(chunks, JOB_SITES, 24, seen)
+            job_candidates.extend(added)
+            # A board that answered once is covered; stop spending budget on it.
+            if any(c["site"] == site for c in added):
+                break
 
     job_links, job_llm = _build_job_links(
         _prefer_local(job_candidates, limits["job_links"]), role, keyword_blob,
@@ -1072,8 +1115,17 @@ def _job_queries(role: str, keywords: str) -> list[str]:
     """
     focus = " ".join(keywords.split()[:3])
     queries = [f"{role} {focus} jobs in Vietnam".strip()]
+    # Local phrasing per board. AVietnamese-language query ("tuyen dung",
+    # "viec lam") is what ITViec and VietnamWorks rank on, and an English-only
+    # query silently drops those two boards from the panel.
+    local = {
+        "linkedin.com": f"{role} {focus} jobs Vietnam linkedin",
+        "itviec.com": f"tuyen dung {role} {focus} itviec",
+        "vietnamworks.com": f"tuyen {role} {focus} vietnamworks",
+        "viecremote.com": f"{role} {focus} remote jobs viecremote",
+    }
     for site in JOB_SITES:
-        queries.append(f"{role} {focus} jobs in Vietnam {site}".strip())
+        queries.append(local.get(site, f"{role} {focus} jobs in Vietnam {site}"))
     return queries
 
 
@@ -1085,17 +1137,65 @@ def _salary_queries(role: str, keywords: str) -> list[str]:
     ]
 
 
+# Scaffolding a rubric uses to describe what an answer should do. This is a
+# deliberately different list from _STOPWORDS, which is tuned for Job-Profile
+# keywords: "design", "write" and "build" are generic verbs there but are the
+# actual topic here ("system design", "write unit tests").
+_GAP_STOPWORDS = frozenset({
+    "explains", "explain", "describes", "describe", "names", "name", "sensible",
+    "clear", "clearly", "shows", "show", "mentions", "mention", "identifies",
+    "identify", "demonstrates", "demonstrate", "states", "state", "such", "using",
+    "used", "uses", "use", "need", "needs", "should", "would", "given", "make",
+    "makes", "made", "take", "takes", "part", "role", "asked", "answer",
+    "answered", "candidate", "their", "them", "they", "with", "that", "this",
+    "from", "into", "over", "under", "when", "where", "which", "while", "also",
+    "than", "then", "well", "good", "real", "own", "own.", "not", "no", "yes",
+    "and", "the", "for", "are", "how", "what", "why", "did", "does", "done",
+})
+
+
+def search_terms(text: str, limit: int = 6) -> list[str]:
+    """The terms a page would actually be listed under, from a rubric sentence.
+
+    Keeps known skills and capitalised product names first (they are what a
+    course title uses), then the longest remaining words. Verbs and connective
+    tissue - "explains", "using", "the" - carry no search weight and make the
+    query too long for the engine to match anything.
+    """
+    words = re.findall(r"[A-Za-z][\w+#./-]{1,}", str(text or ""))
+    kept: list[str] = []
+    seen: set[str] = set()
+    for word in words:
+        low = word.casefold()
+        if len(low) < 3 or low in seen:
+            continue
+        # A tool name or a capitalised product word always survives the
+        # stopword filter, because that is what a page is titled after.
+        is_term = low in _KNOWN_SKILLS or word[:1].isupper()
+        if not is_term and low in _GAP_STOPWORDS:
+            continue
+        seen.add(low)
+        kept.append(word)
+    # Source order is kept, so a multi-word topic ("system design", "unit
+    # tests") stays a phrase the engine can match instead of a bag of words.
+    return kept[:limit]
+
+
 def _material_queries(gap: str, role: str) -> list[str]:
     """One generic query plus one per allowed learning site.
 
     The same lesson as the job links: naming a site is what makes the engine
     return it, so a generic query alone leaves Khan Academy and YouTube
-    unrepresented.
+    unrepresented. The gap is condensed first: a full rubric sentence is not a
+    query, and searching it verbatim returns nothing allowlisted.
     """
     focus = " ".join(role.split()[:3])
-    queries = [f"{gap} {focus} course udemy coursera".strip()]
+    terms = " ".join(search_terms(" ".join([gap, focus])))
+    if not terms:
+        terms = focus
+    queries = [f"{terms} {focus} course".strip()]
     for site in LEARNING_SITES:
-        queries.append(f"{gap} {focus} course {site}".strip())
+        queries.append(f"{terms} course {site}".strip())
     return queries
 
 
@@ -1134,7 +1234,9 @@ def _build_job_links(
     wanted = _role_words(" ".join([role] + list(role_words or [])))
 
     def ranking(items: Sequence[dict]) -> list[dict]:
-        return [1 if _role_words(c["title"]) & wanted else 0 for c in items]
+        # Score by how many role words a title shares, so a page that names the
+        # stack outranks one that merely says "engineer".
+        return [len(_role_words(c["title"]) & wanted) for c in items]
 
     if any(ranking(candidates)):
         reordered: list[dict] = []
@@ -1143,11 +1245,13 @@ def _build_job_links(
             if not on_site:
                 continue
             scores = ranking(on_site)
-            reordered.extend([c for c, s in zip(on_site, scores) if s])
-            if not any(scores):
-                # Nothing relevant here, but dropping the site would remove it
-                # from the panel entirely, so keep it last.
-                reordered.extend(on_site)
+            strong = [c for c, s in zip(on_site, scores) if s >= 2]
+            weak = [c for c, s in zip(on_site, scores) if 0 < s < 2]
+            # Prefer titles that name the role properly, then single-word
+            # matches, then anything else. Nothing is dropped: a board that has
+            # only weak matches must still appear on the panel.
+            reordered.extend(sorted(strong, key=lambda c: -ranking([c])[0]))
+            reordered.extend(sorted(weak, key=lambda c: -ranking([c])[0]))
         # Any site not in JOB_SITES (defensive) keeps its order.
         reordered.extend(c for c in candidates if c["site"] not in JOB_SITES)
         candidates = reordered
@@ -1230,6 +1334,10 @@ def _build_salary(
     facts = extract_salary_facts(chunks, role_words, level_pair)
     if not facts:
         return {}, False
+    # The clause of the most seniority-matched fact is what the basis falls
+    # back to when the model only names its own input.
+    best_fact_text = next((f["snippet"] for f in facts
+                           if f.get("level_match")), facts[0]["snippet"])
 
     payload = None
     if complete is not None and not deadline.expired():
@@ -1282,18 +1390,29 @@ def _build_salary(
             basis = _note(vnd["snippet"], 400)
             chosen_currency = "VND"
             grounded = {"sources": [vnd["source"]]}
+    grounded_source = grounded["sources"][0]
     return {
         "range_text": range_text[:200],
         "currency": chosen_currency,
-        "basis": _cite_source(basis, grounded["sources"][0]),
+        "basis": _cite_source(basis, grounded_source, best_fact_text),
         "sources": grounded["sources"][:5],
         "confidence": "reported",
     }, payload is not None
 
 
-def _cite_source(basis: str | None, source: str | None) -> str | None:
-    """Prefix a basis with its host, so the candidate can judge the source."""
+def _cite_source(basis: str | None, source: str | None,
+                  fallback_text: str | None = None) -> str | None:
+    """Prefix a basis with its host, so the candidate can judge the source.
+
+    A model basis that only names its own input ("Source 1", "the snippet")
+    carries nothing a candidate can check, so the retrieved clause is used
+    instead.
+    """
     text = _note(basis, 400)
+    if text and re.fullmatch(r"(source|snippet|result|page|listing)\s*\d*", text, re.I):
+        text = None
+    if not text:
+        text = _note(fallback_text, 400)
     if not source:
         return text
     host = host_of(source)
@@ -1438,6 +1557,33 @@ def _build_learning_path(
     # A step that ended up without any resource is not useful to the candidate;
     # drop it rather than show an empty heading.
     steps = [step for step in steps if step.resources]
+
+    # Top up to the configured cap, and only with material that fits the step's
+    # own gap. Filling a gap about API contracts with unit-testing courses just
+    # because those links were still unused is worse than leaving the step short.
+    for step in steps:
+        if len(step.resources) >= limits["per_step"]:
+            continue
+        wanted = _role_words(" ".join([step.gap or "", step.goal or ""]))
+        remaining = [c for c in candidates if c["url"] not in used_urls]
+        on_topic = [c for c in remaining if _role_words(c["title"]) & wanted]
+        seen_sites = {r.site for r in step.resources}
+        for prefer_fresh in (True, False):
+            for candidate in on_topic:
+                if len(step.resources) >= limits["per_step"]:
+                    break
+                if candidate["url"] in used_urls:
+                    continue
+                if prefer_fresh and candidate["site"] in seen_sites:
+                    continue
+                used_urls.add(candidate["url"])
+                seen_sites.add(candidate["site"])
+                step.resources.append(ResourceLink(
+                    title=_shorten(candidate["title"], 200),
+                    url=candidate["url"],
+                    site=candidate["site"],
+                    note=None,
+                ))
     return steps[: limits["steps"]], bool(payload)
 
 
