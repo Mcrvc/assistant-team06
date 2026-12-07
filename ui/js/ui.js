@@ -4,6 +4,17 @@
 
   const COLD_START_AFTER = 5000;
   const COLD_START_TEXT = "Free Render instances sleep when idle. This can take up to a minute — your work is not lost.";
+  const RECENT_SERVER_REPLY_MS = 10 * 60 * 1000;
+
+  function hasRecentServerReply() {
+    try {
+      const raw = sessionStorage.getItem("yourin:lastServerReplyAt");
+      const ts = raw ? Number(raw) : 0;
+      return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) < RECENT_SERVER_REPLY_MS;
+    } catch (_) {
+      return false;
+    }
+  }
 
   const DEMOS = {
     questions: {
@@ -170,7 +181,8 @@
       }, opts.stepInterval);
     }
 
-    if (typeof opts.coldStartAfter === "number" && opts.coldStartAfter >= 0) {
+    if (typeof opts.coldStartAfter === "number" && opts.coldStartAfter >= 0
+        && (opts.coldStartAfter === 0 || !hasRecentServerReply())) {
       current.coldTimer = setTimeout(markColdStart, opts.coldStartAfter);
     }
 
