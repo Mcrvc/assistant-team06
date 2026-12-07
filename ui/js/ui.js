@@ -351,19 +351,30 @@
     </g>
     <rect x="28" y="32" width="104" height="68" rx="26" fill="#FBF9F1" stroke="#4F8F9B" stroke-width="3.5"/>
     <rect class="robot-visor" x="38" y="42" width="84" height="48" rx="18" fill="#203D43"/>
-    <circle class="robot-cheek" cx="48" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
-    <circle class="robot-cheek" cx="112" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
-    <g class="robot-eyes-gaze" id="robot-eyes-gaze">
-      <g class="robot-eyes">
-        <ellipse class="robot-eye robot-eye-left" cx="58" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
-        <circle class="robot-eye-shine-left" cx="60" cy="57" r="2.5" fill="#FFFFFF"/>
-        <ellipse class="robot-eye robot-eye-right" cx="102" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
-        <circle class="robot-eye-shine-right" cx="104" cy="57" r="2.5" fill="#FFFFFF"/>
+    <g class="face-normal">
+      <circle class="robot-cheek" cx="48" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
+      <circle class="robot-cheek" cx="112" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
+      <g class="robot-eyes-gaze" id="robot-eyes-gaze">
+        <g class="robot-eyes">
+          <ellipse class="robot-eye robot-eye-left" cx="58" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
+          <circle class="robot-eye-shine-left" cx="60" cy="57" r="2.5" fill="#FFFFFF"/>
+          <ellipse class="robot-eye robot-eye-right" cx="102" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
+          <circle class="robot-eye-shine-right" cx="104" cy="57" r="2.5" fill="#FFFFFF"/>
+        </g>
+      </g>
+      <path class="robot-teardrop robot-teardrop-left" d="M 58 67 C 58 67 60.8 70.8 60.8 72.5 A 2.8 2.8 0 1 1 55.2 72.5 C 55.2 70.8 58 67 58 67 Z" fill="#94a9b8"/>
+      <path class="robot-teardrop robot-teardrop-right" d="M 102 67 C 102 67 104.8 70.8 104.8 72.5 A 2.8 2.8 0 1 1 99.2 72.5 C 99.2 70.8 102 67 102 67 Z" fill="#94a9b8"/>
+      <g class="robot-mouth-group">
+        <path class="robot-mouth-idle" d="M 73 72 Q 80 78 87 72" stroke="#92C7CF" stroke-width="3" stroke-linecap="round" fill="none"/>
+        <ellipse class="robot-mouth-open" cx="80" cy="74" rx="7" ry="5.5" fill="#92C7CF"/>
       </g>
     </g>
-    <g class="robot-mouth-group">
-      <path class="robot-mouth-idle" d="M 73 72 Q 80 78 87 72" stroke="#92C7CF" stroke-width="3" stroke-linecap="round" fill="none"/>
-      <ellipse class="robot-mouth-open" cx="80" cy="74" rx="7" ry="5.5" fill="#92C7CF"/>
+    <g class="face-happy">
+      <circle class="robot-cheek robot-cheek-happy" cx="47" cy="73" r="5.5" fill="#F48FB1" opacity="0.85"/>
+      <circle class="robot-cheek robot-cheek-happy" cx="113" cy="73" r="5.5" fill="#F48FB1" opacity="0.85"/>
+      <path class="robot-eye-happy" d="M 51 62 Q 58 53 65 62" stroke="#92C7CF" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+      <path class="robot-eye-happy" d="M 95 62 Q 102 53 109 62" stroke="#92C7CF" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+      <path class="robot-mouth-happy" d="M 70 71 Q 80 83 90 71 Z" fill="#92C7CF"/>
     </g>
   </g>
 </svg>`;

@@ -49,9 +49,15 @@
 </header>
 <main id="main" class="page interview-page">
   <section class="panel interview-panel">
+    <button type="button" class="btn-save-quit" id="save-quit-btn">
+      <svg class="bookmark-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>Save &amp; quit</span>
+    </button>
     <div class="interview-header">
       <h2 id="question-title">Loading interview</h2>
-      <span class="interview-step-badge" id="question-badge">Preparingâ€¦</span>
+      <span class="interview-step-badge" id="question-badge">Preparing…</span>
     </div>
 
     <!-- AI Interviewer Stage: Cute 2D Robot + Question Banner -->
@@ -149,9 +155,8 @@
       </div>
     </div>
 
-    <!-- Footer: Save & quit on the left, skip/next grouped on the right -->
+    <!-- Footer: Centered action buttons -->
     <div class="interview-navigation is-hidden" id="interview-navigation">
-      <button type="button" class="btn btn-save-quit" id="save-quit-btn">Save &amp; quit</button>
       <div class="interview-nav-actions">
         <button type="button" class="btn is-hidden" id="prev-question-btn">Previous Question</button>
         <button type="button" class="btn btn-secondary" id="skip-question-btn">Skip</button>
