@@ -3725,9 +3725,113 @@
       section.append(heading, list);
       parent.append(section);
     }
+    // One crawled link: site + title on the anchor, the "why it fits" note below.
+    function appendCareerLink(parent, link) {
+      if (!link || typeof link.url !== "string" || !link.url) return;
+      const row = document.createElement("div");
+      row.className = "career-link";
+      const anchor = document.createElement("a");
+      anchor.href = link.url;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = [link.site, link.title].filter(Boolean).join(" · ");
+      row.append(anchor);
+      if (link.note) {
+        const note = document.createElement("p");
+        note.className = "career-note muted";
+        note.textContent = link.note;
+        row.append(note);
+      }
+      parent.append(row);
+    }
+    // Crawled pay/job/practice material under "Areas to Improve". Every field is
+    // optional: the panel never invents a number or a link it was not given.
+    function appendCareerNextSteps(box, career) {
+      if (!career || typeof career !== "object") return;
+      const salary = career.salary_insight && typeof career.salary_insight === "object" ? career.salary_insight : null;
+      const jobLinks = (Array.isArray(career.job_links) ? career.job_links : []).filter(Boolean);
+      const learningPath = (Array.isArray(career.learning_path) ? career.learning_path : []).filter(Boolean);
+      if (!salary && !jobLinks.length && !learningPath.length) {
+        // Nothing was crawled (no search key / provider down): one honest line.
+        if (career.unavailable_reason) {
+          const reason = document.createElement("p");
+          reason.className = "muted";
+          reason.textContent = career.unavailable_reason;
+          box.append(reason);
+        }
+        return;
+      }
+      if (salary) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Pay range for this role";
+        const range = document.createElement("p");
+        range.className = "career-range";
+        range.textContent = salary.range_text
+          || "No published pay range was found for this role and level right now.";
+        section.append(heading, range);
+        if (salary.basis) {
+          const basis = document.createElement("p");
+          basis.className = "career-basis muted";
+          basis.textContent = salary.basis;
+          section.append(basis);
+        }
+        if (salary.disclaimer) {
+          const disclaimer = document.createElement("p");
+          disclaimer.className = "career-disclaimer muted";
+          disclaimer.textContent = salary.disclaimer;
+          section.append(disclaimer);
+        }
+        box.append(section);
+      }
+      if (jobLinks.length) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Where to apply";
+        const list = document.createElement("div");
+        list.className = "career-links";
+        for (const link of jobLinks) appendCareerLink(list, link);
+        if (list.childElementCount) {
+          section.append(heading, list);
+          box.append(section);
+        }
+      }
+      if (learningPath.length) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Practice roadmap";
+        const list = document.createElement("ol");
+        list.className = "career-steps";
+        for (const step of learningPath) {
+          if (!step || typeof step !== "object") continue;
+          const item = document.createElement("li");
+          const goal = document.createElement("h4");
+          goal.className = "career-goal";
+          goal.textContent = step.goal || "";
+          item.append(goal);
+          if (step.gap) {
+            const gap = document.createElement("p");
+            gap.className = "career-gap muted";
+            gap.textContent = step.gap;
+            item.append(gap);
+          }
+          const resources = document.createElement("div");
+          resources.className = "career-links";
+          for (const link of (Array.isArray(step.resources) ? step.resources : [])) {
+            appendCareerLink(resources, link);
+          }
+          if (resources.childElementCount) item.append(resources);
+          if (item.textContent.trim() || resources.childElementCount) list.append(item);
+        }
+        if (list.childElementCount) {
+          section.append(heading, list);
+          box.append(section);
+        }
+      }
+    }
     function renderCoaching(report) {
       document.getElementById("coaching-report")?.remove();
-      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison) return;
+      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison && !report?.career_next_steps) return;
       const box = document.createElement("section");
       box.id = "coaching-report";
       box.className = "panel coaching-report";
@@ -3751,6 +3855,7 @@
       appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No strengths recorded yet."]);
       appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No specific areas to improve were recorded."]);
       appendCoaching(box, "Next Practice Steps", report.practice_plan);
+      appendCareerNextSteps(box, report.career_next_steps);
       const comparison = report.retake_comparison;
       if (comparison) {
         const compSummary = typeof comparison.summary === "string"

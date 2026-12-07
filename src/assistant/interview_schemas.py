@@ -234,6 +234,57 @@ class RetakeRequest(Contract):
     question_indices: list[int] | None = Field(default=None, min_length=1, max_length=50)
 
 
+# ---------------------------------------------------------------------------
+# Career next steps - the "Areas to Improve" enrichment (crawled, allowlisted)
+# ---------------------------------------------------------------------------
+class ResourceLink(Contract):
+    """One crawled link. ``url`` always comes from a live search result."""
+
+    title: str = Field(min_length=1, max_length=300)
+    url: str = Field(min_length=1, max_length=2000)
+    site: str = Field(min_length=1, max_length=60)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class SalaryInsight(Contract):
+    """A pay signal for the role, grounded in retrieved evidence only.
+
+    ``range_text`` is None when no retrieved snippet carried a usable figure,
+    so the report never invents a number.
+    """
+
+    range_text: str | None = Field(default=None, max_length=200)
+    currency: str | None = Field(default=None, max_length=20)
+    basis: str | None = Field(default=None, max_length=400)
+    sources: list[str] = Field(default_factory=list, max_length=5)
+    confidence: Literal["reported", "unknown"] = "unknown"
+    disclaimer: str = (
+        "Pay ranges come from public job posts and salary surveys for this role "
+        "and level. Treat them as a rough market signal, not an offer."
+    )
+
+
+class LearningStep(Contract):
+    """One step of the practice roadmap, tied to an assessed gap."""
+
+    goal: str = Field(min_length=1, max_length=400)
+    gap: str | None = Field(default=None, max_length=400)
+    resources: list[ResourceLink] = Field(default_factory=list, max_length=10)
+
+
+class CareerNextSteps(Contract):
+    """Everything added under "Areas to Improve" beyond the coaching text."""
+
+    salary_insight: SalaryInsight | None = None
+    job_links: list[ResourceLink] = Field(default_factory=list, max_length=20)
+    learning_path: list[LearningStep] = Field(default_factory=list, max_length=10)
+    # Set when nothing could be crawled (no search key / provider down), so the
+    # report can say "not available" instead of implying there was nothing to show.
+    unavailable_reason: str | None = Field(default=None, max_length=200)
+    generated_by: str = "rule"
+    used_fallback: bool = True
+
+
 class ReportItem(Contract):
     improvement_tip: str | None = Field(default=None, max_length=2000)
     previous_attempt: PreviousAttempt | None = None
@@ -267,6 +318,10 @@ class Report(Contract):
     # reports finalized before summaries were wired, and never blocking.
     overall_comment: str | None = None
     summary_model: str | None = None
+    # Crawled salary/job/practice material for the Areas to Improve panel.
+    # Absent on reports finalized before this was wired, or when crawling was
+    # off or unavailable; None is indistinguishable from "nothing to add".
+    career_next_steps: CareerNextSteps | None = None
 
 
 class InterviewView(Contract):
