@@ -224,6 +224,7 @@ class CoachingSummary(Contract):
 
 
 class RetakeComparison(CoachingComparison):
+    summary: str = Field(default="", max_length=4000)
     compared_to_interview_id: str
     compared_to_attempt: int
 

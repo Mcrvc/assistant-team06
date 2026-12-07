@@ -84,7 +84,7 @@ def test_skip_empty_replay_all_skipped_and_legacy_schema(context):
     final = client.post(path + "/finalize", json={"revision": state["revision"]}).json()
     assert final["report"]["label"] == "Incomplete"
     assert {row["label"] for row in final["report"]["items"]} == {"Skipped"}
-    assert final["report"]["unassessed_note"]
+    assert final["report"]["unassessed_note"] is None
     assert not final["report"]["weaknesses"]
     assert client.post(path + "/answers/0/skip", json={"revision": final["revision"]}).status_code == 409
 
@@ -163,7 +163,27 @@ def test_structured_summary_uses_provider_and_rejects_unsupported_jd_claims(monk
     result = coaching.generate(items, {"title": "Intern"}, complete)
     assert not result["used_fallback"] and result["model"] == "test-real"
     payload["jd_alignment"]["met"][0]["requirement"] = "Invented requirement"
-    assert coaching.generate(items, {"title": "Intern"}, complete)["used_fallback"]
+    filtered = coaching.generate(items, {"title": "Intern"}, complete)
+    assert not filtered["used_fallback"]
+    assert all(entry["requirement"] != "Invented requirement" for entry in filtered["jd_alignment"]["met"])
+
+
+def test_coaching_generate_retries_before_fallback():
+    import json
+    from assistant import coaching
+    items = [{"question": "Explain tests", "criteria": ["Verification"], "verdict": "Good", "score": 8, "feedback": "Verified outcome"}]
+    payload = coaching.fallback(items, {"title": "Intern"})
+    payload.pop("model"); payload.pop("used_fallback")
+    calls = {"n": 0}
+    def flaky_complete(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("transient error")
+        return SimpleNamespace(text=json.dumps(payload), model="test-real")
+    result = coaching.generate(items, {"title": "Intern"}, flaky_complete)
+    assert calls["n"] == 3
+    assert result["used_fallback"] is False
+    assert result["model"] == "test-real"
 
 
 def test_skip_during_selection_cancels_late_grading(context, monkeypatch):
