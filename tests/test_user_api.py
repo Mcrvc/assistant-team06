@@ -326,3 +326,112 @@ def test_supabase_list_feedback_reads_newest_first():
     url = opener.requests[0]["url"]
     assert url.startswith("https://demo.supabase.co/rest/v1/feedback?select=")
     assert "order=created.desc" in url and url.endswith("limit=20")
+
+
+# ---------------------------------------------------------------- evaluation & SUS
+
+
+def test_compute_sus_score_boundaries_and_validation():
+    assert user_api.compute_sus_score(None) is None
+    assert user_api.compute_sus_score([1] * 10) == 50.0  # odd: 0*5, even: 4*5 -> 20*2.5 = 50
+    assert user_api.compute_sus_score([5] * 10) == 50.0  # odd: 4*5, even: 0*5 -> 20*2.5 = 50
+    assert user_api.compute_sus_score([5, 1, 5, 1, 5, 1, 5, 1, 5, 1]) == 100.0
+    assert user_api.compute_sus_score([1, 5, 1, 5, 1, 5, 1, 5, 1, 5]) == 0.0
+    # Mix: odd=[4,4,4,4,4] (+15), even=[2,2,2,2,2] (+15) -> 30 * 2.5 = 75.0
+    assert user_api.compute_sus_score([4, 2, 4, 2, 4, 2, 4, 2, 4, 2]) == 75.0
+    with pytest.raises(ValueError):
+        user_api.compute_sus_score([3] * 9)
+    with pytest.raises(ValueError):
+        user_api.compute_sus_score([3] * 9 + [6])
+
+
+def test_feedback_with_full_evaluation_payload_and_summary(client, store, monkeypatch):
+    full_eval = {
+        **FEEDBACK,
+        "usefulness_rating": 5,
+        "convenience_rating": 4,
+        "manual_prep_minutes": 60,
+        "app_session_minutes": 15,
+        "task_completed": "smooth",
+        "stuck_steps": ["Report / History", "Report / History"],
+        "sus_answers": [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
+        "confusing_moment": "Report button was small",
+        "weekly_driver": "More role templates",
+        "meta": {"app_version": "0.4.0-pilot", "device_type": "desktop", "form_duration_sec": 95},
+    }
+    res = client.post("/api/feedback", json=full_eval, headers=ALICE)
+    assert res.status_code == 201
+    saved = store.feedback[0]
+    assert saved["sus_score"] == 75.0
+    assert saved["time_saved_minutes"] == 45
+    assert saved["evaluation_data"]["time_saved_pct"] == 75.0
+    assert saved["evaluation_data"]["stuck_steps"] == ["Report / History"]
+    assert saved["evaluation_data"]["meta"]["app_version"] == "0.4.0-pilot"
+
+    # Second row: legacy-only payload + one with friction
+    client.post("/api/feedback", json=FEEDBACK, headers=BOB)
+    client.post(
+        "/api/feedback",
+        json={
+            **FEEDBACK,
+            "would_recommend": False,
+            "usefulness_rating": 3,
+            "convenience_rating": 4,
+            "manual_prep_minutes": 30,
+            "app_session_minutes": 15,
+            "task_completed": "with_friction",
+            "stuck_steps": ["AI Grading Wait", "Report / History"],
+            "sus_answers": [5, 1, 5, 1, 5, 1, 5, 1, 5, 1],
+        },
+        headers=BOB,
+    )
+
+    assert client.get("/api/feedback/summary", headers=BOB).status_code == 403
+    monkeypatch.setenv("FEEDBACK_ADMIN_IDS", ALICE_ID)
+    summary = client.get("/api/feedback/summary", headers=ALICE)
+    assert summary.status_code == 200
+    data = summary.json()
+    assert data["total_responses"] == 3
+    assert data["sus_responses"] == 2
+    assert data["avg_sus_score"] == 87.5  # (75 + 100) / 2
+    assert data["time_saved_responses"] == 2
+    assert data["avg_time_saved_minutes"] == 30.0  # (45 + 15) / 2
+    assert data["avg_time_saved_pct"] == 62.5  # (75 + 50) / 2
+    assert data["task_success_rate"] == 100.0
+    assert data["task_smooth_rate"] == 50.0
+    assert data["avg_usefulness_rating"] == 4.0
+    assert data["avg_convenience_rating"] == 4.0
+    assert data["top_stuck_steps"][0] == {"step": "Report / History", "count": 2}
+
+
+def test_invalid_evaluation_fields_are_400(client):
+    bad_payloads = [
+        {**FEEDBACK, "usefulness_rating": 0},
+        {**FEEDBACK, "convenience_rating": 6},
+        {**FEEDBACK, "manual_prep_minutes": 0},
+        {**FEEDBACK, "app_session_minutes": 601},
+        {**FEEDBACK, "task_completed": "unknown"},
+        {**FEEDBACK, "sus_answers": [3] * 9},
+        {**FEEDBACK, "sus_answers": [3] * 9 + [6]},
+    ]
+    for bad in bad_payloads:
+        assert client.post("/api/feedback", json=bad, headers=ALICE).status_code == 400
+
+
+def test_feedback_notice_includes_evaluation_summary_without_pii():
+    notice = user_api.feedback_notice({
+        **FEEDBACK,
+        "sus_score": 75.0,
+        "time_saved_minutes": 45,
+        "evaluation_data": {
+            "usefulness_rating": 5,
+            "convenience_rating": 4,
+            "time_saved_pct": 75.0,
+            "task_completed": "smooth",
+            "stuck_steps": ["Report / History"],
+        },
+    })
+    assert "Useful: 5/5" in notice
+    assert "Time saved: 45m (75.0%)" in notice
+    assert "SUS: 75.0" in notice
+    assert "Stuck: Report / History" in notice

@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import threading
+from collections import Counter
 from typing import Annotated, Any, Callable, Literal, Optional, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -73,12 +74,29 @@ class SaveCv(Contract):
         return self
 
 
+class FeedbackMeta(Contract):
+    app_version: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]] = None
+    device_type: Optional[Literal["desktop", "mobile"]] = None
+    form_duration_sec: Optional[Annotated[int, Field(ge=0, le=86400)]] = None
+    session_id: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = None
+
+
 class SendFeedback(Contract):
     grade_rating: Rating
     quality_rating: Rating
     difficulty: Optional[Literal["easy", "medium", "hard"]] = None
     comments: Annotated[str, Field(max_length=2000)] = ""
     would_recommend: Optional[bool] = None
+    usefulness_rating: Optional[Rating] = None
+    convenience_rating: Optional[Rating] = None
+    manual_prep_minutes: Optional[Annotated[int, Field(ge=1, le=600)]] = None
+    app_session_minutes: Optional[Annotated[int, Field(ge=1, le=600)]] = None
+    task_completed: Optional[Literal["smooth", "with_friction", "failed"]] = None
+    stuck_steps: Optional[Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]], Field(max_length=12)]] = None
+    sus_answers: Optional[Annotated[list[Rating], Field(min_length=10, max_length=10)]] = None
+    confusing_moment: Annotated[str, Field(max_length=1000)] = ""
+    weekly_driver: Annotated[str, Field(max_length=1000)] = ""
+    meta: Optional[FeedbackMeta] = None
 
 
 # ---------------------------------------------------------------- storage
@@ -200,10 +218,181 @@ class SupabaseProfileStore:
 
     def list_feedback(self, limit: int) -> list[dict]:
         rows = self._send("GET", "feedback?select=id,user_id,created,grade_rating,quality_rating,"
-                                 f"difficulty,comments,would_recommend&order=created.desc&limit={int(limit)}")
+                                 "difficulty,comments,would_recommend,sus_score,time_saved_minutes,"
+                                 f"evaluation_data&order=created.desc&limit={int(limit)}")
         if not isinstance(rows, list):
             raise _storage_error()
         return rows
+
+
+# ---------------------------------------------------------------- evaluation helpers
+
+
+def compute_sus_score(answers: Optional[list[int]]) -> Optional[float]:
+    """Compute System Usability Scale (Brooke, 1996) on a 0-100 scale."""
+    if answers is None:
+        return None
+    if len(answers) != 10:
+        raise ValueError("SUS requires exactly 10 answers")
+    total = 0
+    for idx, score in enumerate(answers):
+        if isinstance(score, bool) or not isinstance(score, int) or not (RATING_MIN <= score <= RATING_MAX):
+            raise ValueError("Each SUS answer must be an integer between 1 and 5")
+        # 1-based odd items (0-based even idx) are positive: score - 1; even items are negative: 5 - score.
+        total += (score - 1) if idx % 2 == 0 else (5 - score)
+    return round(total * 2.5, 2)
+
+
+def compute_time_saved(manual_minutes: Optional[int], app_minutes: Optional[int]) -> tuple[Optional[int], Optional[float]]:
+    """Return (minutes_saved, percentage_saved) comparing manual prep vs app session."""
+    if manual_minutes is None or app_minutes is None or manual_minutes <= 0:
+        return None, None
+    saved = manual_minutes - app_minutes
+    pct = round((saved / manual_minutes) * 100.0, 1)
+    return saved, pct
+
+
+def build_feedback_record(payload: SendFeedback) -> dict[str, Any]:
+    """Build storage row; preserves exact legacy 5-field shape when no eval fields are sent."""
+    record: dict[str, Any] = {
+        "grade_rating": payload.grade_rating,
+        "quality_rating": payload.quality_rating,
+        "difficulty": payload.difficulty,
+        "comments": payload.comments,
+        "would_recommend": payload.would_recommend,
+    }
+    eval_data: dict[str, Any] = {}
+    if payload.usefulness_rating is not None:
+        eval_data["usefulness_rating"] = payload.usefulness_rating
+    if payload.convenience_rating is not None:
+        eval_data["convenience_rating"] = payload.convenience_rating
+    if payload.manual_prep_minutes is not None:
+        eval_data["manual_prep_minutes"] = payload.manual_prep_minutes
+    if payload.app_session_minutes is not None:
+        eval_data["app_session_minutes"] = payload.app_session_minutes
+    if payload.task_completed is not None:
+        eval_data["task_completed"] = payload.task_completed
+    if payload.stuck_steps:
+        eval_data["stuck_steps"] = list(dict.fromkeys(payload.stuck_steps))
+    if payload.sus_answers is not None:
+        eval_data["sus_answers"] = list(payload.sus_answers)
+    if payload.confusing_moment.strip():
+        eval_data["confusing_moment"] = payload.confusing_moment.strip()
+    if payload.weekly_driver.strip():
+        eval_data["weekly_driver"] = payload.weekly_driver.strip()
+    if payload.meta is not None:
+        meta_dict = {k: v for k, v in payload.meta.model_dump().items() if v is not None}
+        if meta_dict:
+            eval_data["meta"] = meta_dict
+
+    sus_score = compute_sus_score(payload.sus_answers)
+    time_saved_minutes, time_saved_pct = compute_time_saved(
+        payload.manual_prep_minutes, payload.app_session_minutes
+    )
+    if time_saved_pct is not None:
+        eval_data["time_saved_pct"] = time_saved_pct
+
+    if eval_data or sus_score is not None or time_saved_minutes is not None:
+        record["sus_score"] = sus_score
+        record["time_saved_minutes"] = time_saved_minutes
+        record["evaluation_data"] = eval_data
+
+    return record
+
+
+def _avg(values: list[float | int], digits: int = 2) -> Optional[float]:
+    return round(sum(values) / len(values), digits) if values else None
+
+
+def summarize_feedback(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate Pilot & Evaluation metrics for admin review and reporting."""
+    grades: list[int] = []
+    qualities: list[int] = []
+    usefulness: list[int] = []
+    convenience: list[int] = []
+    sus_scores: list[float] = []
+    saved_minutes: list[int] = []
+    saved_pcts: list[float] = []
+    tasks: list[str] = []
+    recommends: list[bool] = []
+    stuck_counter: Counter[str] = Counter()
+
+    for row in rows:
+        if isinstance(row.get("grade_rating"), (int, float)) and not isinstance(row.get("grade_rating"), bool):
+            grades.append(int(row["grade_rating"]))
+        if isinstance(row.get("quality_rating"), (int, float)) and not isinstance(row.get("quality_rating"), bool):
+            qualities.append(int(row["quality_rating"]))
+        if isinstance(row.get("would_recommend"), bool):
+            recommends.append(row["would_recommend"])
+
+        eval_data = row.get("evaluation_data") if isinstance(row.get("evaluation_data"), dict) else {}
+
+        if isinstance(eval_data.get("usefulness_rating"), (int, float)):
+            usefulness.append(int(eval_data["usefulness_rating"]))
+        if isinstance(eval_data.get("convenience_rating"), (int, float)):
+            convenience.append(int(eval_data["convenience_rating"]))
+
+        sus_val = row.get("sus_score")
+        if sus_val is None and isinstance(eval_data.get("sus_answers"), list) and len(eval_data["sus_answers"]) == 10:
+            try:
+                sus_val = compute_sus_score(eval_data["sus_answers"])
+            except ValueError:
+                sus_val = None
+        if isinstance(sus_val, (int, float)) and not isinstance(sus_val, bool):
+            sus_scores.append(float(sus_val))
+
+        saved_min = row.get("time_saved_minutes")
+        if saved_min is None:
+            saved_min, computed_pct = compute_time_saved(
+                eval_data.get("manual_prep_minutes"), eval_data.get("app_session_minutes")
+            )
+        else:
+            computed_pct = eval_data.get("time_saved_pct")
+        if isinstance(saved_min, (int, float)) and not isinstance(saved_min, bool):
+            saved_minutes.append(int(saved_min))
+        if isinstance(computed_pct, (int, float)) and not isinstance(computed_pct, bool):
+            saved_pcts.append(float(computed_pct))
+
+        task_val = eval_data.get("task_completed")
+        if task_val in ("smooth", "with_friction", "failed"):
+            tasks.append(task_val)
+
+        if isinstance(eval_data.get("stuck_steps"), list):
+            for step in eval_data["stuck_steps"]:
+                if isinstance(step, str) and step.strip() and step.strip().lower() != "nowhere — smooth!":
+                    stuck_counter[step.strip()] += 1
+
+    task_success_rate = (
+        round(sum(1 for t in tasks if t in ("smooth", "with_friction")) / len(tasks) * 100.0, 1)
+        if tasks else None
+    )
+    task_smooth_rate = (
+        round(sum(1 for t in tasks if t == "smooth") / len(tasks) * 100.0, 1)
+        if tasks else None
+    )
+    recommend_rate = (
+        round(sum(1 for r in recommends if r) / len(recommends) * 100.0, 1)
+        if recommends else None
+    )
+
+    return {
+        "total_responses": len(rows),
+        "sus_responses": len(sus_scores),
+        "avg_sus_score": _avg(sus_scores, 2),
+        "sus_target": 68,
+        "time_saved_responses": len(saved_minutes),
+        "avg_time_saved_minutes": _avg(saved_minutes, 1),
+        "avg_time_saved_pct": _avg(saved_pcts, 1),
+        "task_completion_responses": len(tasks),
+        "task_success_rate": task_success_rate,
+        "task_smooth_rate": task_smooth_rate,
+        "avg_grade_rating": _avg(grades, 2),
+        "avg_quality_rating": _avg(qualities, 2),
+        "avg_usefulness_rating": _avg(usefulness, 2),
+        "avg_convenience_rating": _avg(convenience, 2),
+        "recommend_rate": recommend_rate,
+        "top_stuck_steps": [{"step": step, "count": count} for step, count in stuck_counter.most_common(5)],
+    }
 
 
 # ---------------------------------------------------------------- feedback delivery
@@ -228,6 +417,24 @@ def feedback_notice(feedback: dict) -> str:
         f"AI grading accuracy: {feedback['grade_rating']}/5 | Question quality: {feedback['quality_rating']}/5"
         f" | Difficulty: {feedback.get('difficulty') or '-'} | Would recommend: {recommend}",
     ]
+    eval_data = feedback.get("evaluation_data") if isinstance(feedback.get("evaluation_data"), dict) else {}
+    eval_parts: list[str] = []
+    if eval_data.get("usefulness_rating") is not None:
+        eval_parts.append(f"Useful: {eval_data['usefulness_rating']}/5")
+    if eval_data.get("convenience_rating") is not None:
+        eval_parts.append(f"Convenient: {eval_data['convenience_rating']}/5")
+    if feedback.get("time_saved_minutes") is not None:
+        pct = eval_data.get("time_saved_pct")
+        pct_text = f" ({pct}%)" if pct is not None else ""
+        eval_parts.append(f"Time saved: {feedback['time_saved_minutes']}m{pct_text}")
+    if feedback.get("sus_score") is not None:
+        eval_parts.append(f"SUS: {feedback['sus_score']}")
+    if eval_data.get("task_completed"):
+        eval_parts.append(f"Task: {eval_data['task_completed']}")
+    if eval_data.get("stuck_steps"):
+        eval_parts.append("Stuck: " + ", ".join(str(s) for s in eval_data["stuck_steps"][:3]))
+    if eval_parts:
+        lines.append(" | ".join(eval_parts))
     comments = " ".join(str(feedback.get("comments") or "").split())
     if comments:
         lines.append("Comments: " + (comments[:500] + "..." if len(comments) > 500 else comments))
@@ -303,9 +510,17 @@ def build_router(current_user: Callable[..., str]) -> APIRouter:
         text, truncated = extract_pdf_text(data, max_bytes=MAX_PDF_BYTES)
         return {"text": text, "chars": len(text), "truncated": truncated}
 
+    def _require_admin(user: str) -> None:
+        try:
+            is_admin = str(UUID(user)) in feedback_admin_ids()
+        except ValueError:
+            is_admin = False
+        if not is_admin:
+            raise InterviewError(403, "forbidden", "Only team admins can read system feedback")
+
     @router.post("/api/feedback", status_code=201)
     def send_feedback(payload: SendFeedback, user: User, store: Store, tasks: BackgroundTasks):
-        record = payload.model_dump()
+        record = build_feedback_record(payload)
         store.add_feedback(user, record)
         tasks.add_task(send_feedback_notice, record)
         return JSONResponse(status_code=201, content={"ok": True}, background=tasks)
@@ -313,12 +528,13 @@ def build_router(current_user: Callable[..., str]) -> APIRouter:
     @router.get("/api/feedback")
     def list_feedback(user: User, store: Store,
                       limit: Annotated[int, Query(ge=1, le=FEEDBACK_LIST_MAX)] = 50):
-        try:
-            is_admin = str(UUID(user)) in feedback_admin_ids()
-        except ValueError:
-            is_admin = False
-        if not is_admin:
-            raise InterviewError(403, "forbidden", "Only team admins can read system feedback")
+        _require_admin(user)
         return {"feedback": store.list_feedback(limit)}
+
+    @router.get("/api/feedback/summary")
+    def feedback_summary(user: User, store: Store,
+                         limit: Annotated[int, Query(ge=1, le=FEEDBACK_LIST_MAX)] = FEEDBACK_LIST_MAX):
+        _require_admin(user)
+        return summarize_feedback(store.list_feedback(limit))
 
     return router
