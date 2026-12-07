@@ -1277,6 +1277,59 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", without_marks).strip().casefold()
 
 
+def _strip_quote_edges(text: str) -> str:
+    """Strip ellipses, smart quotes, and trailing punctuation from a quote."""
+    return text.strip().strip(" \t\r\n\"'“”‘’`.,;:!?…").strip()
+
+
+def _normalise_with_map(text: str) -> tuple[str, list[int]]:
+    """Normalise text like ``_normalise`` while tracking original char indices."""
+    out: list[str] = []
+    idx_map: list[int] = []
+    prev_space = True
+    for orig_idx, ch in enumerate(text):
+        for piece in unicodedata.normalize("NFD", ch):
+            if unicodedata.combining(piece):
+                continue
+            if piece.isspace():
+                if not prev_space:
+                    out.append(" ")
+                    idx_map.append(orig_idx)
+                    prev_space = True
+            else:
+                out.append(piece.casefold())
+                idx_map.append(orig_idx)
+                prev_space = False
+    if out and out[-1] == " ":
+        out.pop()
+        idx_map.pop()
+    return "".join(out), idx_map
+
+
+def _find_verbatim_evidence(answer: str, quote: str) -> str | None:
+    """Return an exact substring of ``answer`` matching ``quote``, or ``None``."""
+    if not quote or not quote.strip():
+        return None
+    if quote in answer:
+        return quote
+    trimmed = _strip_quote_edges(quote)
+    if trimmed and trimmed in answer:
+        return trimmed
+    needle = _normalise(trimmed or quote)
+    if not needle:
+        return None
+    haystack, idx_map = _normalise_with_map(answer)
+    pos = haystack.find(needle)
+    if pos < 0:
+        return None
+    start = idx_map[pos]
+    end = idx_map[pos + len(needle) - 1] + 1
+    while end < len(answer) and unicodedata.combining(answer[end]):
+        end += 1
+    matched = answer[start:end].strip()
+    return matched if matched and matched in answer else None
+
+
 def _quoted_spans(feedback: str) -> list[str]:
     """Extract every double-quoted span from a feedback string.
 
@@ -1317,11 +1370,15 @@ def _validate_grade_payload(payload: dict[str, Any], answer: str,
         raise EvidenceRejected("no_evidence", rejected_reply(
             question, answer, rubric, "no_evidence"))
 
-    quotes = [q for q in evidence if isinstance(q, str) and q.strip()]
-    missing = [q for q in quotes if q not in answer]
-    if missing or not _grounds_against(answer, quotes):
+    raw_quotes = [q for q in evidence if isinstance(q, str) and q.strip()]
+    quotes: list[str] = []
+    for q in raw_quotes:
+        matched = _find_verbatim_evidence(answer, q)
+        if matched and matched not in quotes:
+            quotes.append(matched)
+    if not quotes or not _grounds_against(answer, quotes):
         detail = (f"evidence entry is not an exact substring of the answer: "
-                  f"{missing[0]!r}") if missing else "no usable evidence entry"
+                  f"{raw_quotes[0]!r}") if raw_quotes else "no usable evidence entry"
         raise EvidenceRejected("evidence_not_found", message=detail,
                                reply=rejected_reply(question, answer, rubric,
                                                     "evidence_not_found"))
@@ -1329,7 +1386,22 @@ def _validate_grade_payload(payload: dict[str, Any], answer: str,
     cited = _quoted_spans(feedback)
     if cited:
         folded_answer = _normalise(answer)
-        ungrounded = [span for span in cited if _normalise(span) not in folded_answer]
+        folded_prompt = _normalise(question) + " " + _normalise(json.dumps(rubric, ensure_ascii=False))
+        ungrounded: list[str] = []
+        for span in cited:
+            cleaned_span = _strip_quote_edges(span)
+            if not cleaned_span:
+                continue
+            # Short 1-2 word technical terms/acronyms in quotes (e.g. "REST", "edge cases")
+            # are normal prose emphasis, not fabricated answer quotes.
+            if len(cleaned_span.split()) <= 2 and len(cleaned_span) <= 24:
+                continue
+            folded_span = _normalise(cleaned_span)
+            if not folded_span:
+                continue
+            if folded_span in folded_answer or folded_span in folded_prompt:
+                continue
+            ungrounded.append(span)
         if ungrounded:
             raise EvidenceRejected("feedback_ungrounded",
                                    message=f"feedback quotes a passage absent from the "

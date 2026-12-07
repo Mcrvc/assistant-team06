@@ -196,3 +196,67 @@ def test_star_during_interview_and_retake_starred_questions(browser_page, websit
     page.locator("#retake-choice-starred").click()
     page.wait_for_url("**/interview.html?id=*")
     expect(page.locator("#question-badge")).to_have_text("1 of 1")
+
+
+def test_filter_attempts_by_status_and_search(browser_page, website):
+    page, expect = browser_page
+    # Create a finished single interview
+    start_interview(page, expect, website)
+    for index in range(3):
+        page.locator("#skip-question-btn").click()
+        if index < 2:
+            expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, "Finished Only")
+
+    # Create a grouped interview: Attempt 1 finished, Attempt 2 unfinished
+    start_interview(page, expect, website)
+    for index in range(3):
+        page.locator("#skip-question-btn").click()
+        if index < 2:
+            expect(page.locator("#question-badge")).to_have_text(f"{index + 2} of 3")
+    finish(page, "Grouped Session")
+
+    page.goto(website + "/storage.html")
+    grouped_row = page.locator(".storage-row-card", has_text="Grouped Session")
+    grouped_row.get_by_role("button", name="Retake", exact=True).click()
+    page.locator("#retake-choice-full").click()
+    page.wait_for_url("**/interview.html?id=*")
+    page.goto(website + "/storage.html")
+
+    group = page.locator("details.interview-attempt-group")
+    expect(group).to_have_count(1)
+    expect(group.locator(".attempt-count-badge")).to_have_text("2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2", "Attempt 1"])
+
+    # In Progress filter keeps only Attempt 2 inside the group and hides Finished Only
+    page.locator('.filter-pill[data-status-filter="in-progress"]').click()
+    expect(group).to_have_count(1)
+    expect(group.locator(".attempt-group-name")).to_have_text("Grouped Session")
+    expect(group.locator(".attempt-count-badge")).to_have_text("1 / 2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2"])
+    expect(page.locator(".storage-row-card", has_text="Finished Only")).to_have_count(0)
+
+    # Renaming the group still works when root (Attempt 1) is filtered out
+    group.locator("summary .btn-session-rename").click()
+    group_editor = group.locator("summary .session-rename-input")
+    group_editor.fill("Grouped Renamed")
+    group_editor.press("Enter")
+    expect(group.locator(".attempt-group-name")).to_have_text("Grouped Renamed")
+
+    # Finished filter keeps only Attempt 1 inside the group and shows Finished Only
+    page.locator('.filter-pill[data-status-filter="finished"]').click()
+    expect(group).to_have_count(1)
+    expect(group.locator(".attempt-count-badge")).to_have_text("1 / 2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 1"])
+    expect(page.locator(".storage-row-card", has_text="Finished Only")).to_have_count(1)
+
+    # All + searching by attempt label narrows down to Attempt 2
+    page.locator('.filter-pill[data-status-filter="all"]').click()
+    expect(group.locator(".attempt-count-badge")).to_have_text("2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2", "Attempt 1"])
+
+    page.locator("#interview-search").fill("attempt 2")
+    expect(group).to_have_count(1)
+    expect(group.locator(".attempt-count-badge")).to_have_text("1 / 2 attempts")
+    expect(group.locator(".attempt-label")).to_have_text(["Attempt 2"])
+    expect(page.locator(".storage-row-card", has_text="Finished Only")).to_have_count(0)

@@ -5372,5 +5372,19 @@ body.has-loading { overflow: hidden; }
   .yori-speech-tail { top: -10px; left: 50%; transform: translateX(-50%) rotate(90deg); }
 }
 
+/* Crawled pay/job/practice material inside the coaching panel. */
+.career-range { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+.career-basis, .career-disclaimer { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; }
+.career-disclaimer { font-style: italic; }
+.career-links { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 10px; }
+.career-link { min-width: 0; max-width: 100%; }
+.career-link a { overflow-wrap: anywhere; font-weight: 600; }
+.career-note { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; }
+.career-steps { margin: 10px 0 0; padding-left: 22px; }
+.career-steps > li { margin: 14px 0; }
+.career-goal { margin: 0 0 4px; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.career-gap { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; }
+@media (max-width: 720px) { .career-links { gap: 10px 16px; } }
+
 /* Microphone picker menu is anchored to the split-button corner. */
 .retake-name-note { margin: 0 0 16px; font-size: 14px; }

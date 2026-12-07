@@ -99,6 +99,7 @@
 
     try {
       const response = await fetch(`${base}${path}`, { ...fetchOptions, headers });
+      try { sessionStorage.setItem("yourin:lastServerReplyAt", String(Date.now())); } catch (_) {}
       let data = null;
       try { data = await response.json(); } catch (_) { data = null; }
       if (!response.ok && shouldNotify) {

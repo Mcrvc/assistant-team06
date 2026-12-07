@@ -425,9 +425,9 @@ class SafeInterviewAI:
         return repaired
 
     def grade_answer(self, job_profile: dict, question: dict, answer: str) -> dict:
-        # The provider retried inside itself; this second attempt covers a
-        # transient blip between the provider and this seam.
-        attempts = 2
+        # Retry transient provider/coercion blips up to 3 attempts before
+        # falling back to mock.
+        attempts = 3
         for attempt in range(attempts):
             try:
                 result = self.provider.grade_answer(
@@ -438,20 +438,26 @@ class SafeInterviewAI:
                 if attempt + 1 < attempts:
                     continue
                 print("[interview-ai] grading fell back to mock: provider "
-                      "unavailable after a retry", file=sys.stderr)
+                      "unavailable after retries", file=sys.stderr)
                 break
             except Exception as exc:
+                if attempt + 1 < attempts:
+                    continue
                 print(f"[interview-ai] grading fell back to mock: "
                       f"{type(exc).__name__}", file=sys.stderr)
                 break
             coerced = self._coerce_grade(result)
             if coerced is None:
+                if attempt + 1 < attempts:
+                    continue
                 print("[interview-ai] grading fell back to mock: real grade "
                       "not usable after coercion", file=sys.stderr)
                 break
             try:
                 return Grade.model_validate(coerced).model_dump()
             except Exception:
+                if attempt + 1 < attempts:
+                    continue
                 # Coercion should have made this impossible; fall through.
                 print("[interview-ai] grading fell back to mock: coerced "
                       "grade still refused", file=sys.stderr)

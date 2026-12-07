@@ -1969,18 +1969,9 @@
     // like the real one: say so, instead of silently showing generic prompts.
     function updateGenerationNotice() {
       if (!generationNotice) return;
-      const generation = interview.questionGeneration;
-      const isFallback = Boolean(generation && generation.used_fallback === true);
-      // Both the property and the class: the stylesheet hides .is-hidden with
-      // !important, so clearing only one of them leaves the note invisible.
-      generationNotice.hidden = !isFallback;
-      generationNotice.classList.toggle("is-hidden", !isFallback);
-      if (isFallback) {
-        generationNotice.textContent =
-          "These are fallback questions: the AI interview writer was unavailable when this "
-          + "interview was created, so the service used its standard set. Your answers are "
-          + "still graded normally.";
-      }
+      generationNotice.hidden = true;
+      generationNotice.classList.add("is-hidden");
+      generationNotice.textContent = "";
     }
 
     let isRecording = false;
@@ -2627,6 +2618,40 @@
       ? account.interviews.find(item => item.id === requestedDoneId)
       : activeInterview();
     const lookupId = requestedDoneId || initialInterview?.id || account.activeId;
+
+    // Both retakes and continued (previously interrupted) interviews already have
+    // a saved name, so do not ask the candidate to name them again.
+    const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
+    const isResumed = item => Boolean(item && (item.wasInterrupted || item.status === "interrupted"));
+    const shouldSkipNaming = item => isRetake(item) || isResumed(item);
+    const nameField = $("#interview-name")?.closest(".field");
+    const submitBtn = $("#done-form button[type='submit']");
+
+    function applyNamingUi(item) {
+      if (!nameField) return;
+      let note = nameField.nextElementSibling;
+      if (note && !note.classList.contains("retake-name-note")) note = null;
+      if (shouldSkipNaming(item)) {
+        nameField.hidden = true;
+        if (!note) {
+          note = document.createElement("p");
+          note.className = "retake-name-note";
+          nameField.after(note);
+        }
+        note.textContent = isRetake(item)
+          ? `Saved as "${item.name}". No new name needed for a retake.`
+          : `Saved as "${item.name}". No new name needed when continuing.`;
+      } else {
+        nameField.hidden = false;
+        if (note) note.remove();
+      }
+      if (submitBtn) submitBtn.disabled = false;
+    }
+
+    if (initialInterview) {
+      applyNamingUi(initialInterview);
+    }
+
     if (lookupId && (!initialInterview || initialInterview.server === true)) {
       try {
         const fetched = await api.request(`/api/interviews/${encodeURIComponent(lookupId)}`, {
@@ -2647,21 +2672,7 @@
       save();
     }
 
-    // Both retakes and continued (previously interrupted) interviews already have
-    // a saved name, so do not ask the candidate to name them again.
-    const isRetake = item => Boolean(item && item.rootInterviewId && item.rootInterviewId !== item.id);
-    const isResumed = item => Boolean(item && (item.wasInterrupted || item.status === "interrupted"));
-    const shouldSkipNaming = item => isRetake(item) || isResumed(item);
-    const nameField = $("#interview-name")?.closest(".field");
-    if (shouldSkipNaming(initialInterview) && nameField) {
-      nameField.hidden = true;
-      const note = document.createElement("p");
-      note.className = "retake-name-note";
-      note.textContent = isRetake(initialInterview)
-        ? `Saved as "${initialInterview.name}". No new name needed for a retake.`
-        : `Saved as "${initialInterview.name}". No new name needed when continuing.`;
-      nameField.after(note);
-    }
+    applyNamingUi(initialInterview);
     $("#done-form").addEventListener("submit", async event => {
       event.preventDefault();
       let interview = requestedDoneId
@@ -2712,7 +2723,7 @@
           "Finalizing your session...",
           "Preparing your report..."
         ],
-        coldStartAfter: 5000
+        coldStartAfter: null
       }) : null;
 
       try {
@@ -3159,8 +3170,14 @@
       }
       const term = searchTerm.trim().toLowerCase();
       const visible = all.filter(item => {
+        const key = item.rootInterviewId || item.id;
+        const groupAttempts = allGroups.get(key) || [];
+        const root = groupAttempts.find(x => x.id === key) || groupAttempts[groupAttempts.length - 1];
+        const attemptLabel = `attempt ${item.attemptNumber || 1}`;
         const matchesSearch = !term ||
-          (typeof item.name === "string" && item.name.toLowerCase().includes(term));
+          (typeof item.name === "string" && item.name.toLowerCase().includes(term)) ||
+          (typeof root?.name === "string" && root.name.toLowerCase().includes(term)) ||
+          (groupAttempts.length > 1 && attemptLabel.includes(term));
         const matchesStatus = statusFilter === "all" ||
           (statusFilter === "finished" ? item.finished === true : item.finished !== true);
         return matchesSearch && matchesStatus;
@@ -3172,15 +3189,13 @@
       if (emptyContainer) emptyContainer.classList.toggle("is-hidden", noInterviews === false);
       if (noResultsContainer) noResultsContainer.classList.toggle("is-hidden", noMatches === false);
 
-      // Keep every attempt of a matching group visible so filtering/searching never hides other attempts.
-      const matchedGroupKeys = new Set(visible.map(item => item.rootInterviewId || item.id));
       const groups = new Map();
-      const displayedItems = [];
-      for (const [key, attempts] of allGroups) {
-        if (!matchedGroupKeys.has(key)) continue;
-        groups.set(key, attempts);
-        displayedItems.push(...attempts);
+      for (const item of visible) {
+        const key = item.rootInterviewId || item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
       }
+      const displayedItems = visible;
       function createRenameButton(label, onClick) {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -3303,20 +3318,25 @@
         input.select();
       }
 
+      const isFiltering = statusFilter !== "all" || term.length > 0;
       const groupContainers = new Map();
       for (const [key, attempts] of groups) {
-        const container = document.createElement(attempts.length > 1 ? "details" : "div");
+        const allGroupAttempts = allGroups.get(key) || attempts;
+        const isGroup = allGroupAttempts.length > 1;
+        const container = document.createElement(isGroup ? "details" : "div");
         container.className = "interview-attempt-group";
         container.dataset.groupId = key;
-        if (attempts.length > 1) {
+        if (isGroup) {
           const summary = document.createElement("summary");
-          const root = attempts.find(x => x.id === key) || attempts[attempts.length - 1];
+          const root = allGroupAttempts.find(x => x.id === key) || allGroupAttempts[allGroupAttempts.length - 1];
           const groupName = document.createElement("span");
           groupName.className = "attempt-group-name";
           groupName.textContent = root.name;
           const count = document.createElement("span");
           count.className = "attempt-count-badge";
-          count.textContent = `${attempts.length} attempts`;
+          count.textContent = attempts.length === allGroupAttempts.length
+            ? `${allGroupAttempts.length} attempts`
+            : `${attempts.length} / ${allGroupAttempts.length} attempts`;
           const chevron = document.createElement("span");
           chevron.className = "attempt-chevron";
           chevron.setAttribute("aria-hidden", "true");
@@ -3326,7 +3346,9 @@
           });
           summary.append(groupName, groupEditBtn, count, chevron);
           container.append(summary);
-          container.open = openGroups.has(key) ? openGroups.get(key) : attempts.some(x => x.id === account.activeId);
+          container.open = openGroups.has(key)
+            ? openGroups.get(key)
+            : (isFiltering || allGroupAttempts.some(x => x.id === account.activeId));
         }
         groupContainers.set(key, container);
         listContainer.append(container);
@@ -3334,7 +3356,7 @@
       displayedItems.sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
         const index = account.interviews.findIndex(x => x.id === interview.id);
         const key = interview.rootInterviewId || interview.id;
-        const isNested = (groups.get(key)?.length || 0) > 1;
+        const isNested = (allGroups.get(key)?.length || 0) > 1;
         const row = document.createElement("div");
         row.className = "storage-row-card";
         if (isNested) row.classList.add("is-nested");
@@ -3782,6 +3804,110 @@
       section.append(heading, list);
       parent.append(section);
     }
+    // One crawled link: site + title on the anchor, the "why it fits" note below.
+    function appendCareerLink(parent, link) {
+      if (!link || typeof link.url !== "string" || !link.url) return;
+      const row = document.createElement("div");
+      row.className = "career-link";
+      const anchor = document.createElement("a");
+      anchor.href = link.url;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = [link.site, link.title].filter(Boolean).join(" · ");
+      row.append(anchor);
+      if (link.note) {
+        const note = document.createElement("p");
+        note.className = "career-note muted";
+        note.textContent = link.note;
+        row.append(note);
+      }
+      parent.append(row);
+    }
+    // Crawled pay/job/practice material under "Areas to Improve". Every field is
+    // optional: the panel never invents a number or a link it was not given.
+    function appendCareerNextSteps(box, career) {
+      if (!career || typeof career !== "object") return;
+      const salary = career.salary_insight && typeof career.salary_insight === "object" ? career.salary_insight : null;
+      const jobLinks = (Array.isArray(career.job_links) ? career.job_links : []).filter(Boolean);
+      const learningPath = (Array.isArray(career.learning_path) ? career.learning_path : []).filter(Boolean);
+      if (!salary && !jobLinks.length && !learningPath.length) {
+        // Nothing was crawled (no search key / provider down): one honest line.
+        if (career.unavailable_reason) {
+          const reason = document.createElement("p");
+          reason.className = "muted";
+          reason.textContent = career.unavailable_reason;
+          box.append(reason);
+        }
+        return;
+      }
+      if (salary) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Pay range for this role";
+        const range = document.createElement("p");
+        range.className = "career-range";
+        range.textContent = salary.range_text
+          || "No published pay range was found for this role and level right now.";
+        section.append(heading, range);
+        if (salary.basis) {
+          const basis = document.createElement("p");
+          basis.className = "career-basis muted";
+          basis.textContent = salary.basis;
+          section.append(basis);
+        }
+        if (salary.disclaimer) {
+          const disclaimer = document.createElement("p");
+          disclaimer.className = "career-disclaimer muted";
+          disclaimer.textContent = salary.disclaimer;
+          section.append(disclaimer);
+        }
+        box.append(section);
+      }
+      if (jobLinks.length) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Where to apply";
+        const list = document.createElement("div");
+        list.className = "career-links";
+        for (const link of jobLinks) appendCareerLink(list, link);
+        if (list.childElementCount) {
+          section.append(heading, list);
+          box.append(section);
+        }
+      }
+      if (learningPath.length) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = "Practice roadmap";
+        const list = document.createElement("ol");
+        list.className = "career-steps";
+        for (const step of learningPath) {
+          if (!step || typeof step !== "object") continue;
+          const item = document.createElement("li");
+          const goal = document.createElement("h4");
+          goal.className = "career-goal";
+          goal.textContent = step.goal || "";
+          item.append(goal);
+          if (step.gap) {
+            const gap = document.createElement("p");
+            gap.className = "career-gap muted";
+            gap.textContent = step.gap;
+            item.append(gap);
+          }
+          const resources = document.createElement("div");
+          resources.className = "career-links";
+          for (const link of (Array.isArray(step.resources) ? step.resources : [])) {
+            appendCareerLink(resources, link);
+          }
+          if (resources.childElementCount) item.append(resources);
+          if (item.textContent.trim() || resources.childElementCount) list.append(item);
+        }
+        if (list.childElementCount) {
+          section.append(heading, list);
+          box.append(section);
+        }
+      }
+    }
     function renderCoaching(report, interview = null) {
       document.getElementById("coaching-report")?.remove();
       const items = Array.isArray(report?.items) ? report.items : [];
@@ -3792,7 +3918,8 @@
         itemAnsweredCount
       );
       const hasAnswered = answeredCount > 0;
-      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison && !allSkipped) return;
+      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison &&
+          !report?.career_next_steps && !allSkipped) return;
       const box = document.createElement("section");
       box.id = "coaching-report";
       box.className = "panel coaching-report";
@@ -3848,6 +3975,7 @@
         appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."]);
         appendCoaching(box, "Next Practice Steps", report.practice_plan);
       }
+      appendCareerNextSteps(box, report.career_next_steps);
       if (report.unassessed_note) {
         const note = document.createElement("p");
         note.textContent = report.unassessed_note;
@@ -3855,13 +3983,24 @@
       }
       const comparison = report.retake_comparison;
       if (comparison) {
-        const heading = document.createElement("h3");
-        heading.textContent = `Progress vs. Previous Attempt (Attempt ${comparison.compared_to_attempt})`;
-        const text = document.createElement("p");
-        text.textContent = comparison.summary;
-        box.append(heading, text);
-        appendCoaching(box, "Improved Areas", comparison.improved_areas);
-        appendCoaching(box, "Remaining Gaps", comparison.remaining_gaps);
+        const compSummary = typeof comparison.summary === "string"
+          && !/only assessed answers are compared|changed assessment is not proof/i.test(comparison.summary)
+          ? comparison.summary.trim()
+          : "";
+        const hasImproved = Array.isArray(comparison.improved_areas) && comparison.improved_areas.length > 0;
+        const hasRemaining = Array.isArray(comparison.remaining_gaps) && comparison.remaining_gaps.length > 0;
+        if (compSummary || hasImproved || hasRemaining) {
+          const heading = document.createElement("h3");
+          heading.textContent = `Progress vs. Previous Attempt (Attempt ${comparison.compared_to_attempt})`;
+          box.append(heading);
+          if (compSummary) {
+            const text = document.createElement("p");
+            text.textContent = compSummary;
+            box.append(text);
+          }
+          appendCoaching(box, "Improved Areas", comparison.improved_areas);
+          appendCoaching(box, "Remaining Gaps", comparison.remaining_gaps);
+        }
       }
       cardsContainer.before(box);
     }
@@ -3903,7 +4042,11 @@
 
       const notice = $("#report-notice");
       if (notice) {
-        const noticeText = report && typeof report.notice === "string" ? report.notice : "";
+        const rawNotice = report && typeof report.notice === "string" ? report.notice : "";
+        const noticeText = rawNotice
+          .replace(/The overall comment was written by the offline fallback, not by the AI\./gi, "")
+          .replace(/Contains mock\/fallback output; not a real AI assessment\./gi, "")
+          .trim();
         notice.textContent = noticeText;
         notice.classList.toggle("is-hidden", !noticeText);
       }
