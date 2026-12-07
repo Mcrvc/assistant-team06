@@ -590,11 +590,9 @@
     if (activeLink) activeLink.classList.add("is-active");
   }
 
-  let interviewSignOut = null;
   $$("[data-sign-out]").forEach(link => link.addEventListener("click", async event => {
     event.preventDefault();
     const destination = link.getAttribute("href") || "sign-in.html";
-    if (interviewSignOut) { interviewSignOut(); return; }
     try {
       await api.signOut();
     } catch (err) {
@@ -1439,6 +1437,7 @@
     let decisionTimer = null;
     let changingQuestion = false;
     let exitTarget = null;
+    let allowUnload = false;
     const cursorKey = `yourin:cursor:${interview.id}`;
     function activeFollowUp(index = currentStep) {
       return [...(interview.followUps || [])].reverse().find(f => f.parent_index === index && f.status !== "invalidated");
@@ -1541,6 +1540,16 @@
       if (follow?.status === "ready") renderStep(from, follow.request_id);
       else await moveToNextMain(from);
     }
+    function leaveInterview(url) {
+      allowUnload = true;
+      clearDecisionTimer();
+      if (gradingPoll) {
+        window.clearTimeout(gradingPoll);
+        gradingPoll = null;
+      }
+      go(url);
+    }
+
     async function moveToNextMain(from) {
       if (from < totalQuestions - 1) {
         if (isServerInterview() && interview.currentQuestion !== from + 1 && !await saveProgressToServer(from + 1)) {
@@ -1550,7 +1559,7 @@
         renderStep(from + 1);
       } else {
         save();
-        go(interview.server && interview.id ? `done-interview.html?id=${encodeURIComponent(interview.id)}` : "done-interview.html");
+        leaveInterview(interview.server && interview.id ? `done-interview.html?id=${encodeURIComponent(interview.id)}` : "done-interview.html");
       }
     }
 
@@ -1566,6 +1575,7 @@
     }
 
     window.addEventListener("beforeunload", event => {
+      if (allowUnload) return;
       if (pendingServerWrites > 0 || (interview.followUp?.status === "ready" && followDraft().trim())) {
         event.preventDefault();
         event.returnValue = "";
@@ -1894,6 +1904,7 @@
     const exitModalName = $("#saved-name");
     const exitModalConfirmBtn = $("#exit-modal-confirm-btn");
     const exitModalCancelBtn = $("#exit-modal-cancel-btn");
+    const saveQuitBtn = $("#save-quit-btn");
     const exitError = $("#interview-exit-error");
     const answerError = $("#interview-answer-error");
 
@@ -2248,6 +2259,38 @@
       }
     });
 
+    async function persistInterviewBeforeExit() {
+      if (isRecording) stopRecording();
+      storeComposer();
+      flushSave();
+      const leavingFollow = visibleFollowUp();
+      const followSaved = await saveFollowDraft();
+      const resumeStep = leavingFollow?.status === "ready" && activeFollowUp()?.status === "answered"
+        ? Math.min(currentStep + 1, totalQuestions - 1) : currentStep;
+      const saved = followSaved && await saveProgressToServer(resumeStep, "interrupted", true);
+      await writeQueue;
+      return saved;
+    }
+
+    saveQuitBtn?.addEventListener("click", async () => {
+      if (changingQuestion || exitTarget || saveQuitBtn.disabled) return;
+      exitTarget = "dashboard.html";
+      saveQuitBtn.disabled = true;
+      const originalLabel = saveQuitBtn.textContent;
+      saveQuitBtn.textContent = "Saving…";
+      try {
+        if (await persistInterviewBeforeExit()) {
+          save();
+          leaveInterview("dashboard.html");
+          return;
+        }
+      } catch (_) { /* Report the same failure below. */ }
+      exitTarget = null;
+      saveQuitBtn.disabled = false;
+      saveQuitBtn.textContent = originalLabel;
+      showAnswerError("Could not save your interview. Please try again.");
+    });
+
     const exitBackground = $$(".site-header, .interview-panel, .site-footer");
     function setExitDialogOpen(open) {
       exitModal.classList.toggle("is-hidden", !open);
@@ -2263,15 +2306,7 @@
       exitModalCancelBtn.disabled = true;
       exitModalConfirmBtn.textContent = "Saving...";
       exitError.hidden = true;
-      if (isRecording) stopRecording();
-      storeComposer();
-      const leavingFollow = visibleFollowUp();
-      const followSaved = await saveFollowDraft();
-      const resumeStep = leavingFollow?.status === "ready" && activeFollowUp()?.status === "answered"
-        ? Math.min(currentStep + 1, totalQuestions - 1) : currentStep;
-      const saved = followSaved && await saveProgressToServer(resumeStep, "interrupted", true);
-      await writeQueue;
-      if (!saved) {
+      if (!await persistInterviewBeforeExit()) {
         exitError.textContent = "Could not save your interview. Try again or keep answering.";
         exitError.hidden = false;
         exitModalConfirmBtn.disabled = false;
@@ -2291,7 +2326,7 @@
         try { sessionStorage.removeItem("yourin:redirectAfterLogin"); } catch (_) {}
         cacheUsername("");
       }
-      go(exitTarget || "dashboard.html");
+      leaveInterview(exitTarget || "dashboard.html");
     });
     exitModalCancelBtn?.addEventListener("click", () => {
       exitTarget = null;
@@ -2314,17 +2349,6 @@
       exitModalConfirmBtn.classList.add("is-programmatic-focus");
       exitModalConfirmBtn.focus({ preventScroll: true });
     }
-    interviewSignOut = () => {
-      signOutAfterSave = true;
-      triggerSaveAndExit("sign-in.html");
-    };
-    $$(".site-header a:not([data-sign-out])").forEach(link => {
-      link.addEventListener("click", event => {
-        event.preventDefault();
-        signOutAfterSave = false;
-        triggerSaveAndExit(link.getAttribute("href") || "dashboard.html");
-      });
-    });
     exitModal?.addEventListener("keydown", event => {
       if (event.key === "Escape" && !exitModalConfirmBtn.disabled) exitModalCancelBtn.click();
       if (event.key === "Tab") {
@@ -3681,12 +3705,67 @@
       if (starredButton) {
         starredButton.onclick = event => {
           event.preventDefault();
+          if (starredButton.disabled) return;
           const indices = getStarredIndicesForInterview(interview);
           if (!indices.length) return;
           startRetake(interview, starredButton, indices);
         };
       }
       updateReportStarredCount(interview);
+    }
+
+    function createYoriMascotPod() {
+      const pod = document.createElement("div");
+      pod.className = "yori-state-pod";
+      const holder = document.createElement("div");
+      holder.className = "yori-state-sprite";
+      const markup = window.YourinUI?.yori?.markup?.() || "";
+      if (markup) {
+        const template = document.createElement("template");
+        template.innerHTML = markup.trim();
+        const sprite = template.content.querySelector("svg");
+        if (sprite) {
+          // A report can show more than one state; ids belong to the live
+          // interview stage only.
+          sprite.querySelectorAll("[id]").forEach(element => element.removeAttribute("id"));
+          holder.append(sprite);
+        }
+      }
+      const badge = document.createElement("span");
+      badge.className = "yori-mascot-name";
+      badge.textContent = "YORI";
+      pod.append(holder, badge);
+      return pod;
+    }
+
+    function createCoachingEmptyState(message, subtext, variant = "") {
+      const state = document.createElement("div");
+      state.className = "yori-state-card coaching-empty-state" + (variant ? ` ${variant}` : "");
+      const speech = document.createElement("div");
+      speech.className = "yori-speech-card";
+      const tail = document.createElement("span");
+      tail.className = "yori-speech-tail";
+      tail.setAttribute("aria-hidden", "true");
+      const copy = document.createElement("div");
+      copy.className = "coaching-empty-copy";
+      const text = document.createElement("p");
+      text.className = "coaching-empty-message";
+      text.textContent = message;
+      const sub = document.createElement("p");
+      sub.className = "coaching-empty-subtext";
+      sub.textContent = subtext;
+      copy.append(text, sub);
+      speech.append(tail, copy);
+      state.append(createYoriMascotPod(), speech);
+      return state;
+    }
+
+    function appendCoachingEmpty(parent, title, message, subtext, variant) {
+      const section = document.createElement("section");
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      section.append(heading, createCoachingEmptyState(message, subtext, variant));
+      parent.append(section);
     }
 
     function appendCoaching(parent, title, rows) {
@@ -3703,9 +3782,17 @@
       section.append(heading, list);
       parent.append(section);
     }
-    function renderCoaching(report) {
+    function renderCoaching(report, interview = null) {
       document.getElementById("coaching-report")?.remove();
-      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison) return;
+      const items = Array.isArray(report?.items) ? report.items : [];
+      const allSkipped = items.length > 0 && items.every(item => item && item.label === "Skipped");
+      const itemAnsweredCount = items.filter(item => item && !["Skipped", "Unanswered"].includes(item.label)).length;
+      const answeredCount = Math.max(
+        Number.isInteger(interview?.progress?.answered) ? interview.progress.answered : 0,
+        itemAnsweredCount
+      );
+      const hasAnswered = answeredCount > 0;
+      if (!report?.jd_alignment && !report?.strengths?.length && !report?.retake_comparison && !allSkipped) return;
       const box = document.createElement("section");
       box.id = "coaching-report";
       box.className = "panel coaching-report";
@@ -3721,14 +3808,46 @@
       const alignmentTitle = document.createElement("h3");
       alignmentTitle.textContent = "JD Alignment";
       box.append(alignmentTitle);
-      const alignment = document.createElement("div");
-      alignment.className = "coaching-grid";
-      appendCoaching(alignment, "Demonstrated vs. JD", report.jd_alignment?.met?.length ? report.jd_alignment.met.map(x => `${x.requirement} - ${x.basis}`) : ["No demonstrated criterion was recorded for the assessed answers."]);
-      appendCoaching(alignment, "Gaps vs. JD", report.jd_alignment?.gaps?.length ? report.jd_alignment.gaps.map(x => `${x.requirement} - ${x.gap_detail}`) : ["No assessed gap was recorded. Unassessed questions are listed separately."]);
-      box.append(alignment);
-      appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No assessed strength was recorded in this attempt."]);
-      appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."]);
-      appendCoaching(box, "Next Practice Steps", report.practice_plan);
+      const met = Array.isArray(report.jd_alignment?.met) ? report.jd_alignment.met : [];
+      const gaps = Array.isArray(report.jd_alignment?.gaps) ? report.jd_alignment.gaps : [];
+      if (allSkipped) {
+        box.append(createCoachingEmptyState(
+          "You haven't answered any questions.",
+          "Complete at least one question to receive personalized JD alignment feedback.",
+          "coaching-empty-state--all-skipped"
+        ));
+      } else {
+        const alignment = document.createElement("div");
+        alignment.className = "coaching-grid";
+        if (hasAnswered && !met.length) {
+          appendCoachingEmpty(
+            alignment,
+            "Demonstrated vs. JD",
+            "Please practice more!",
+            "Review the gaps on the right and try again with specific examples.",
+            "coaching-empty-state--practice"
+          );
+        } else {
+          appendCoaching(alignment, "Demonstrated vs. JD", met.length ? met.map(x => `${x.requirement} - ${x.basis}`) : ["No demonstrated criterion was recorded for the assessed answers."]);
+        }
+        if (hasAnswered && !gaps.length) {
+          appendCoachingEmpty(
+            alignment,
+            "Gaps vs. JD",
+            "You aced the interview!",
+            "You demonstrated all assessed criteria for this role.",
+            "coaching-empty-state--aced"
+          );
+        } else {
+          appendCoaching(alignment, "Gaps vs. JD", gaps.length ? gaps.map(x => `${x.requirement} - ${x.gap_detail}`) : ["No assessed gap was recorded. Unassessed questions are listed separately."]);
+        }
+        box.append(alignment);
+      }
+      if (!allSkipped) {
+        appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No assessed strength was recorded in this attempt."]);
+        appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."]);
+        appendCoaching(box, "Next Practice Steps", report.practice_plan);
+      }
       if (report.unassessed_note) {
         const note = document.createElement("p");
         note.textContent = report.unassessed_note;
@@ -3797,7 +3916,7 @@
         summary.classList.toggle("is-hidden", !summaryValue.trim());
       }
 
-      renderCoaching(report);
+      renderCoaching(report, interview);
       bindRetakeButton(interview);
       showReportState("content");
     }

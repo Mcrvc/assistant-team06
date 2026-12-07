@@ -259,9 +259,17 @@
     show(DEMOS[demo]);
   }
 
+  // The dashboard header must stay visible and usable while the page scrolls.
+  const HEADER_PINNED_PAGES = new Set(["dashboard"]);
+
   function initSmartHeader() {
     const header = document.querySelector(".site-header");
     if (!header) return;
+    const page = document.body.dataset.page;
+    const pinned = HEADER_PINNED_PAGES.has(page);
+    // Only the interview flow hides the bar on downward scroll; other pages
+    // keep their navigation available at all times.
+    const autoHide = page === "interview";
     let lastY = window.scrollY || 0;
     let ticking = false;
     function update() {
@@ -273,7 +281,7 @@
         header.classList.remove("is-scrolled", "is-bar-hidden");
       } else {
         header.classList.add("is-scrolled");
-        if (overlayOpen) {
+        if (pinned || overlayOpen || !autoHide) {
           header.classList.remove("is-bar-hidden");
         } else if (y > lastY + 6 && y > 80) {
           header.classList.add("is-bar-hidden");
@@ -292,8 +300,78 @@
     }, { passive: true });
   }
 
+  // Shared Yori artwork. The interview stage and the report empty states both
+  // mount this exact sprite so the mascot never drifts between screens.
+  const YORI_SPRITE = `
+<svg class="robot-sprite" viewBox="0 0 160 180" width="124" height="138" aria-hidden="true">
+  <g class="robot-antenna-group">
+    <line x1="80" y1="36" x2="80" y2="18" stroke="#4F8F9B" stroke-width="4" stroke-linecap="round"/>
+    <circle class="robot-antenna-orb" cx="80" cy="15" r="9" fill="#92C7CF"/>
+    <circle class="robot-antenna-glow" cx="80" cy="15" r="4.5" fill="#FBF9F1"/>
+  </g>
+  <g class="robot-arm robot-arm-left">
+    <rect x="22" y="104" width="14" height="32" rx="7" fill="#6AAEB8" transform="rotate(12 29 120)"/>
+    <circle cx="27" cy="136" r="7" fill="#AAD7D9"/>
+  </g>
+  <g class="robot-arm robot-arm-right">
+    <rect x="124" y="104" width="14" height="32" rx="7" fill="#6AAEB8" transform="rotate(-15 131 120)"/>
+    <circle cx="134" cy="135" r="7" fill="#AAD7D9"/>
+  </g>
+  <g class="robot-body-group">
+    <rect x="42" y="94" width="76" height="66" rx="28" fill="#FBF9F1" stroke="#4F8F9B" stroke-width="3"/>
+    <g class="robot-belly-logo">
+      <circle cx="80" cy="127" r="17.5" fill="#6AAEB8" stroke="#4F8F9B" stroke-width="1.6"/>
+      <g transform="translate(64.5, 117.8) scale(0.275)">
+        <ellipse cx="55.5071" cy="33.1148" rx="44.4929" ry="33.1148" fill="#FBF9F1"/>
+        <path d="M28.2591 16.4663L69.0427 48.5547L12.5244 67.2825L28.2591 16.4663Z" fill="#FBF9F1"/>
+        <path d="M72.005 41.8112C69.2788 45.6863 65.2031 48.4155 60.534 49.4925C55.8648 50.5696 50.9192 49.9213 46.6143 47.6679C42.3095 45.4146 38.9376 41.7092 37.1242 37.239C35.3108 32.7688 35.179 27.8372 36.7531 23.359C38.3272 18.8808 41.5005 15.1599 45.6843 12.8866C49.8682 10.6132 54.7786 9.9417 59.5047 10.9966C64.2308 12.0514 68.4519 14.7611 71.385 18.6229C74.3181 22.4847 75.7641 27.2365 75.4547 31.997L55.5786 30.255L72.005 41.8112Z" fill="#203D43"/>
+      </g>
+    </g>
+  </g>
+  <g class="robot-head-group">
+    <rect x="20" y="52" width="12" height="26" rx="6" fill="#4F8F9B"/>
+    <circle cx="26" cy="65" r="3" fill="#92C7CF"/>
+    <rect x="128" y="52" width="12" height="26" rx="6" fill="#4F8F9B"/>
+    <circle cx="134" cy="65" r="3" fill="#92C7CF"/>
+    <g class="robot-ear-waves" aria-hidden="true">
+      <path class="ear-wave-1" d="M 142 56 A 12 12 0 0 1 142 74" stroke="#4dd0e1" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+      <path class="ear-wave-2" d="M 147 51 A 18 18 0 0 1 147 79" stroke="#92C7CF" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+    </g>
+    <rect x="28" y="32" width="104" height="68" rx="26" fill="#FBF9F1" stroke="#4F8F9B" stroke-width="3.5"/>
+    <rect class="robot-visor" x="38" y="42" width="84" height="48" rx="18" fill="#203D43"/>
+    <circle class="robot-cheek" cx="48" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
+    <circle class="robot-cheek" cx="112" cy="74" r="4.5" fill="#F4A5A5" opacity="0.65"/>
+    <g class="robot-eyes-gaze" id="robot-eyes-gaze">
+      <g class="robot-eyes">
+        <ellipse class="robot-eye robot-eye-left" cx="58" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
+        <circle class="robot-eye-shine-left" cx="60" cy="57" r="2.5" fill="#FFFFFF"/>
+        <ellipse class="robot-eye robot-eye-right" cx="102" cy="60" rx="6.5" ry="8" fill="#92C7CF"/>
+        <circle class="robot-eye-shine-right" cx="104" cy="57" r="2.5" fill="#FFFFFF"/>
+      </g>
+    </g>
+    <g class="robot-mouth-group">
+      <path class="robot-mouth-idle" d="M 73 72 Q 80 78 87 72" stroke="#92C7CF" stroke-width="3" stroke-linecap="round" fill="none"/>
+      <ellipse class="robot-mouth-open" cx="80" cy="74" rx="7" ry="5.5" fill="#92C7CF"/>
+    </g>
+  </g>
+</svg>`;
+
+  function yoriMarkup() {
+    return YORI_SPRITE;
+  }
+
+  function mountYoriMascots() {
+    document.querySelectorAll("[data-yori-mascot-sprite]").forEach(host => {
+      if (host.dataset.yoriMounted === "true") return;
+      host.innerHTML = YORI_SPRITE;
+      host.dataset.yoriMounted = "true";
+    });
+  }
+
   window.YourinUI = window.YourinUI || {};
   window.YourinUI.loading = { show, hide, update, isVisible };
+  window.YourinUI.yori = { markup: yoriMarkup, mount: mountYoriMascots };
+  mountYoriMascots();
 
   function initAll() {
     initDemo();
