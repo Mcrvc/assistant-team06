@@ -3,7 +3,7 @@
   "use strict";
 
   // Live Render Web Service. Set window.YOURIN_API_URL before this file loads to override.
-  const DEFAULT_API_URL = "https://assistant-team06.onrender.com";
+  const DEFAULT_API_URL = "https://assistant-team06-1.onrender.com";
   const OVERRIDE_API_URL = (window.YOURIN_API_URL || "").trim();
   const USERNAME_REGEX = /^[a-z0-9_]{3,60}$/;
 

@@ -6,7 +6,7 @@ import os
 import time
 import urllib.request
 
-API_BASE = os.environ.get("PROBE_API_BASE", "https://assistant-team06.onrender.com")
+API_BASE = os.environ.get("PROBE_API_BASE", "https://assistant-team06-1.onrender.com")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://qutiahnegjzgbxjopsqe.supabase.co")
 PUBLISHABLE = os.environ.get("PROBE_PUBLISHABLE_KEY", "sb_publishable_3CaHUdWGntAdBjsyxxVE0g_rFt9oWz7")
 
