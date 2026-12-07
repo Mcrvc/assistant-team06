@@ -1,0 +1,217 @@
+{
+  "schema": "career-next-steps-eval/v1",
+  "description": "Labelled cases for grading the crawled career next steps (salary, apply links, practice material). All job profiles, CVs and salary figures are synthetic. No real candidate data.",
+  "cases": [
+    {
+      "id": "backend-junior-python",
+      "category": "baseline",
+      "language": "en",
+      "job_profile": {
+        "title": "Backend Engineer",
+        "domain": "fintech",
+        "company": "Yourin",
+        "level": "junior",
+        "description": "Build payment APIs with Python and FastAPI, write unit tests, design REST contracts, work with PostgreSQL and Docker."
+      },
+      "coaching": {
+        "summary": "Context is clear; testing and contract design need work.",
+        "jd_alignment": {
+          "met": [{"requirement": "Relevant example", "basis": "Q1"}],
+          "gaps": [
+            {"requirement": "Write unit tests", "gap_detail": "Q2, Q4"},
+            {"requirement": "Design API contracts", "gap_detail": "Q3"}
+          ]
+        },
+        "strengths": ["Concrete context on Q1."],
+        "weaknesses": ["Needs a clearer example: Write unit tests (Q2, Q4)."],
+        "practice_plan": ["Write a pytest suite for one endpoint."],
+        "unassessed_note": null
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 3,
+        "min_job_links": 3,
+        "learning_sites": ["udemy.com", "coursera.org", "khanacademy.org", "youtube.com", "youtu.be"],
+        "learning_sites_min_distinct": 2,
+        "expected_steps": 2,
+        "salary_expected": true,
+        "salary_currency": "VND",
+        "min_salary_sources": 1,
+        "gaps_covered": ["Write unit tests", "Design API contracts"]
+      }
+    },
+    {
+      "id": "strong-candidate-no-gaps",
+      "category": "no-gaps",
+      "language": "en",
+      "job_profile": {
+        "title": "Backend Engineer",
+        "domain": "fintech",
+        "company": "Yourin",
+        "level": "junior",
+        "description": "Build payment APIs with Python and FastAPI, write unit tests, design REST contracts."
+      },
+      "coaching": {
+        "summary": "Strong on every assessed criterion.",
+        "jd_alignment": {
+          "met": [
+            {"requirement": "Write unit tests", "basis": "Q1"},
+            {"requirement": "Design API contracts", "basis": "Q2"}
+          ],
+          "gaps": []
+        },
+        "strengths": ["Write unit tests (Q1).", "Design API contracts (Q2)."],
+        "weaknesses": [],
+        "practice_plan": [],
+        "unassessed_note": "Not assessed: Q3."
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 2,
+        "min_job_links": 2,
+        "expected_steps": 0,
+        "salary_expected": true,
+        "gaps_covered": []
+      }
+    },
+    {
+      "id": "backend-senior-golang",
+      "category": "level-variation",
+      "language": "en",
+      "job_profile": {
+        "title": "Senior Backend Developer",
+        "domain": "logistics",
+        "company": "Acme Freight",
+        "level": "senior",
+        "description": "Design distributed services in Go, own Kafka pipelines, run Kubernetes, and mentor two engineers."
+      },
+      "coaching": {
+        "summary": "Strong delivery; system design depth is the gap.",
+        "jd_alignment": {
+          "met": [{"requirement": "Ownership", "basis": "Q1"}],
+          "gaps": [
+            {"requirement": "Distributed system design", "gap_detail": "Q2"},
+            {"requirement": "Mentoring", "gap_detail": "Q4"}
+          ]
+        },
+        "strengths": ["Ownership on Q1."],
+        "weaknesses": ["Needs a clearer example: Distributed system design (Q2)."],
+        "practice_plan": ["Walk through one partitioned queue design."],
+        "unassessed_note": null
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 3,
+        "min_job_links": 3,
+        "learning_sites": ["udemy.com", "coursera.org", "khanacademy.org", "youtube.com", "youtu.be"],
+        "learning_sites_min_distinct": 2,
+        "expected_steps": 2,
+        "salary_expected": true,
+        "gaps_covered": ["Distributed system design", "Mentoring"]
+      }
+    },
+    {
+      "id": "frontend-mid-react",
+      "category": "domain-variation",
+      "language": "en",
+      "job_profile": {
+        "title": "Frontend Engineer",
+        "domain": "e-commerce",
+        "company": "ShopCo",
+        "level": "mid",
+        "description": "Build React and TypeScript storefronts, own Core Web Vitals, and write component tests."
+      },
+      "coaching": {
+        "summary": "Solid component work; performance measurement needs proof.",
+        "jd_alignment": {
+          "met": [{"requirement": "Component design", "basis": "Q1"}],
+          "gaps": [
+            {"requirement": "Measure web performance", "gap_detail": "Q2"},
+            {"requirement": "Write component tests", "gap_detail": "Q3"}
+          ]
+        },
+        "strengths": ["Component design on Q1."],
+        "weaknesses": ["Needs a clearer example: Measure web performance (Q2)."],
+        "practice_plan": ["Profile one page and fix the worst metric."],
+        "unassessed_note": null
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 3,
+        "min_job_links": 3,
+        "learning_sites": ["udemy.com", "coursera.org", "khanacademy.org", "youtube.com", "youtu.be"],
+        "learning_sites_min_distinct": 2,
+        "expected_steps": 2,
+        "salary_expected": true,
+        "gaps_covered": ["Measure web performance", "Write component tests"]
+      }
+    },
+    {
+      "id": "data-analyst-junior-bi",
+      "category": "domain-variation",
+      "language": "en",
+      "job_profile": {
+        "title": "Data Analyst",
+        "domain": "retail",
+        "company": "RetailCo",
+        "level": "junior",
+        "description": "Write SQL against a warehouse, build dashboards in Power BI, and present findings to merchandising."
+      },
+      "coaching": {
+        "summary": "Queries are fine; storytelling with data is thin.",
+        "jd_alignment": {
+          "met": [{"requirement": "Write SQL", "basis": "Q1"}],
+          "gaps": [
+            {"requirement": "Present findings", "gap_detail": "Q3"},
+            {"requirement": "Dashboard design", "gap_detail": "Q2"}
+          ]
+        },
+        "strengths": ["Write SQL on Q1."],
+        "weaknesses": [],
+        "practice_plan": ["Present one dashboard finding to a non-technical audience."],
+        "unassessed_note": null
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 2,
+        "min_job_links": 2,
+        "learning_sites": ["udemy.com", "coursera.org", "khanacademy.org", "youtube.com", "youtu.be"],
+        "learning_sites_min_distinct": 2,
+        "expected_steps": 2,
+        "salary_expected": true,
+        "gaps_covered": ["Present findings", "Dashboard design"]
+      }
+    },
+    {
+      "id": "no-salary-evidence",
+      "category": "degenerate",
+      "language": "en",
+      "job_profile": {
+        "title": "Quantum Reliability Curator",
+        "domain": "deep-tech",
+        "company": "",
+        "level": "staff",
+        "description": "Curate reliability telemetry for a quantum research platform."
+      },
+      "coaching": {
+        "summary": "Only one answer was assessed.",
+        "jd_alignment": {
+          "met": [],
+          "gaps": [{"requirement": "Reliability telemetry", "gap_detail": "Q1"}]
+        },
+        "strengths": [],
+        "weaknesses": [],
+        "practice_plan": [],
+        "unassessed_note": "Not assessed: Q2, Q3."
+      },
+      "expect": {
+        "job_sites": ["linkedin.com", "itviec.com", "vietnamworks.com", "viecremote.com"],
+        "job_sites_min_distinct": 0,
+        "min_job_links": 0,
+        "expected_steps": 1,
+        "salary_expected": false,
+        "gaps_covered": ["Reliability telemetry"]
+      }
+    }
+  ]
+}
