@@ -415,6 +415,7 @@
       id: created.id,
       name: name.slice(0, 200),
       date: new Date().toLocaleDateString("en-GB"),
+      created_at: view?.created_at || new Date().toISOString(),
       finished: view?.status === "finalized",
       answers,
       cv: Array.isArray(options.cv) && options.cv.length === 4
@@ -479,6 +480,7 @@
         ? view.name.slice(0, 200)
         : (existing?.name || "Interview"),
       date,
+      created_at: view?.created_at || existing?.created_at || "",
       updatedAt: view?.updated_at || existing?.updatedAt || "",
       finished: view?.status ? view.status === "finalized" : existing?.finished === true,
       answers,
@@ -2713,7 +2715,7 @@
                 interview.name = typeof latestView.name === "string" ? latestView.name : interview.name;
                 interview.report = latestView.report || interview.report || null;
                 save();
-                go("report.html");
+                go(`report.html?id=${encodeURIComponent(interview.id)}`);
                 return;
               }
               break;
@@ -2792,7 +2794,7 @@
         if (loading) loading.hide();
       }
 
-      go("report.html");
+      go(`report.html?id=${encodeURIComponent(interview.id)}`);
     });
   }
 
@@ -3048,17 +3050,6 @@
 
   if (page === "storage") {
     const listContainer = $("#interview-list");
-    const starredContainer = $("#starred-list");
-    const retakeModal = $("#retake-modal");
-    const retakeModalClose = $("#retake-modal-close");
-    const retakeModalCancel = $("#retake-modal-cancel");
-    const retakeModalForm = $("#retake-modal-form");
-    const retakeModalQuestion = $("#retake-modal-question");
-    const retakeModalPrevAnswer = $("#retake-modal-prev-answer");
-    const retakeModalFeedback = $("#retake-modal-feedback");
-    const retakeModalTip = $("#retake-modal-tip");
-    const retakeModalInput = $("#retake-modal-input");
-    let activeRetakeStarId = null;
     const emptyContainer = $("#storage-empty");
     const noResultsContainer = $("#storage-no-results");
     const clearFiltersBtn = $("#storage-clear-filters");
@@ -3066,7 +3057,7 @@
     const filterPills = $$(".filter-pill[data-status-filter]");
     const gridHead = $(".storage-grid-head");
     let searchTerm = "";
-    let statusFilter = window.location.hash === "#starred" ? "starred" : "all";
+    let statusFilter = "all";
     // Demo entries never count as cached data: if only those exist, treat the
     // page as empty so the loading overlay and error feedback stay visible.
     const hasCached = Array.isArray(account.interviews) &&
@@ -3101,8 +3092,20 @@
               renderInterviews();
             }
           }
+        } else if (hasCached && listResult.status !== 401) {
+          window.YourinErrors?.showBanner?.(
+            "Unable to refresh your full interview list from the server. Some attempts may be missing.",
+            { type: "warning", actionLabel: "Retry", onAction: () => syncInterviewsFromServer() }
+          );
         }
-      } catch (_) { /* keep local cache if the API is unavailable */ }
+      } catch (_) {
+        if (hasCached) {
+          window.YourinErrors?.showBanner?.(
+            "Unable to refresh your full interview list from the server. Some attempts may be missing.",
+            { type: "warning", actionLabel: "Retry", onAction: () => syncInterviewsFromServer() }
+          );
+        }
+      }
     }
 
     function setFilterButtons() {
@@ -3113,281 +3116,7 @@
       });
     }
 
-    let retakeModalReturnFocus = null;
-    function openRetakeModal(starItem, triggerButton = null) {
-      if (!retakeModal || !starItem) return;
-      activeRetakeStarId = starItem.id;
-      retakeModalReturnFocus = triggerButton || document.activeElement;
-      if (retakeModalQuestion) retakeModalQuestion.textContent = starItem.question || "";
-      if (retakeModalPrevAnswer) retakeModalPrevAnswer.textContent = starItem.answer || "No answer provided.";
-      if (retakeModalFeedback) retakeModalFeedback.textContent = starItem.feedback || "No feedback recorded.";
-      if (retakeModalTip) {
-        if (starItem.improvementTip) {
-          retakeModalTip.textContent = `Yori's tip: ${starItem.improvementTip}`;
-          retakeModalTip.classList.remove("is-hidden");
-        } else {
-          retakeModalTip.classList.add("is-hidden");
-        }
-      }
-      if (retakeModalInput) {
-        retakeModalInput.setCustomValidity("");
-        retakeModalInput.value = starItem.practiceAnswer || "";
-      }
-      retakeModal.classList.remove("is-hidden");
-      document.body.classList.add("modal-open");
-      retakeModalInput?.focus();
-    }
-
-    function closeRetakeModal() {
-      activeRetakeStarId = null;
-      retakeModal?.classList.add("is-hidden");
-      document.body.classList.remove("modal-open");
-      retakeModalReturnFocus?.focus?.();
-      retakeModalReturnFocus = null;
-    }
-
-    retakeModalClose?.addEventListener("click", closeRetakeModal);
-    retakeModalCancel?.addEventListener("click", closeRetakeModal);
-    retakeModal?.addEventListener("click", event => {
-      if (event.target === retakeModal) closeRetakeModal();
-    });
-    document.addEventListener("keydown", event => {
-      if (event.key === "Escape" && retakeModal && !retakeModal.classList.contains("is-hidden")) {
-        closeRetakeModal();
-      }
-    });
-    retakeModalInput?.addEventListener("input", () => {
-      retakeModalInput.setCustomValidity("");
-    });
-    retakeModalForm?.addEventListener("submit", event => {
-      event.preventDefault();
-      if (!activeRetakeStarId || !retakeModalInput) return;
-      const nextText = retakeModalInput.value.trim();
-      if (!nextText) {
-        retakeModalInput.setCustomValidity("Please enter your practice answer.");
-        retakeModalInput.reportValidity();
-        retakeModalInput.focus();
-        return;
-      }
-      const items = getStarredQuestions();
-      const target = items.find(entry => entry && entry.id === activeRetakeStarId);
-      if (target) {
-        target.practiceAnswer = nextText;
-        target.practicedAt = new Date().toISOString();
-        saveStarredQuestions(items);
-      }
-      closeRetakeModal();
-      renderStarredQuestions();
-    });
-
-    function renderStarredQuestions() {
-      if (!starredContainer) return;
-      listContainer.classList.add("is-hidden");
-      if (gridHead) gridHead.classList.add("is-hidden");
-      if (emptyContainer) emptyContainer.classList.add("is-hidden");
-      starredContainer.classList.remove("is-hidden");
-      const openGroups = new Set(
-        [...starredContainer.querySelectorAll("details.starred-group[open]")]
-          .map(el => el.dataset.groupKey)
-      );
-      const openQuestions = new Set(
-        [...starredContainer.querySelectorAll("details.starred-q-item[open]")]
-          .map(el => el.dataset.starId)
-      );
-      starredContainer.replaceChildren();
-
-      const term = searchTerm.trim().toLowerCase();
-      const allStarred = getStarredQuestions();
-      const visibleStarred = allStarred.filter(item => {
-        if (!term) return true;
-        return (item.question || "").toLowerCase().includes(term) ||
-          (item.interviewName || "").toLowerCase().includes(term);
-      });
-
-      if (noResultsContainer) {
-        noResultsContainer.classList.toggle("is-hidden", visibleStarred.length > 0);
-      }
-      if (visibleStarred.length === 0) {
-        if (allStarred.length === 0) {
-          const emptyCard = document.createElement("div");
-          emptyCard.className = "starred-card";
-          emptyCard.innerHTML = "<p class=\"starred-card-question\">No starred questions yet.</p><p style=\"margin:0;color:#5b7276;font-size:14px;\">Open any completed interview report and click <strong>☆ Star</strong> on a question to save it here for review or quick practice.</p>";
-          starredContainer.append(emptyCard);
-          if (noResultsContainer) noResultsContainer.classList.add("is-hidden");
-        }
-        return;
-      }
-
-      const groups = new Map();
-      visibleStarred.forEach(item => {
-        const key = item.interviewId || item.interviewName || "session";
-        if (!groups.has(key)) {
-          groups.set(key, { name: item.interviewName || "Interview", items: [] });
-        }
-        groups.get(key).items.push(item);
-      });
-
-      groups.forEach((group, key) => {
-        const details = document.createElement("details");
-        details.className = "starred-group";
-        details.dataset.groupKey = key;
-        if (term || openGroups.has(key)) details.open = true;
-
-        const summary = document.createElement("summary");
-        summary.className = "starred-group-summary";
-
-        const left = document.createElement("div");
-        left.className = "starred-group-left";
-        const icon = document.createElement("span");
-        icon.className = "starred-group-icon";
-        icon.setAttribute("aria-hidden", "true");
-        icon.textContent = "★";
-        const name = document.createElement("span");
-        name.className = "starred-group-name";
-        name.textContent = group.name;
-        const countBadge = document.createElement("span");
-        countBadge.className = "starred-group-count";
-        const n = group.items.length;
-        countBadge.textContent = `${n} ${n === 1 ? "question" : "questions"}`;
-        left.append(icon, name, countBadge);
-
-        const chevron = document.createElement("span");
-        chevron.className = "starred-group-chevron";
-        chevron.setAttribute("aria-hidden", "true");
-        chevron.innerHTML = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"></polyline></svg>";
-
-        summary.append(left, chevron);
-        details.append(summary);
-
-        const qList = document.createElement("div");
-        qList.className = "starred-group-questions";
-
-        group.items
-          .slice()
-          .sort((a, b) => (a.questionIndex ?? 0) - (b.questionIndex ?? 0))
-          .forEach(item => {
-            const qDetails = document.createElement("details");
-            qDetails.className = "starred-q-item";
-            qDetails.dataset.starId = item.id;
-            if (openQuestions.has(item.id)) qDetails.open = true;
-
-            const qSummary = document.createElement("summary");
-            qSummary.className = "starred-q-summary";
-
-            const qLeft = document.createElement("div");
-            qLeft.className = "starred-q-left";
-            const qNum = document.createElement("span");
-            qNum.className = "starred-q-num";
-            qNum.textContent = `Q${(item.questionIndex ?? 0) + 1}`;
-            const qText = document.createElement("span");
-            qText.className = "starred-q-title";
-            qText.textContent = item.question || "";
-            qLeft.append(qNum, qText);
-
-            const qActions = document.createElement("div");
-            qActions.className = "starred-card-actions";
-            if (item.label) {
-              const labelBadge = document.createElement("span");
-              const badgeTone = item.label === "Good"
-                ? "is-good"
-                : (item.label === "Unanswered" ? "is-pending" : "is-improve");
-              labelBadge.className = `feedback-eval-badge ${badgeTone}`;
-              labelBadge.textContent = item.label;
-              qActions.append(labelBadge);
-            }
-
-            const retakeBtn = document.createElement("button");
-            retakeBtn.type = "button";
-            retakeBtn.className = "btn btn-primary btn-session-action";
-            retakeBtn.textContent = "Quick Practice";
-            retakeBtn.addEventListener("click", event => {
-              event.preventDefault();
-              event.stopPropagation();
-              openRetakeModal(item, retakeBtn);
-            });
-
-            const unstarBtn = document.createElement("button");
-            unstarBtn.type = "button";
-            unstarBtn.className = "btn-star-question is-starred";
-            unstarBtn.textContent = "★ Unstar";
-            unstarBtn.addEventListener("click", event => {
-              event.preventDefault();
-              event.stopPropagation();
-              toggleStarredQuestion(item);
-              renderStarredQuestions();
-            });
-
-            qActions.append(retakeBtn, unstarBtn);
-            qSummary.append(qLeft, qActions);
-
-            const detailBody = document.createElement("div");
-            detailBody.className = "starred-q-detail";
-
-            const grid = document.createElement("div");
-            grid.className = "starred-card-grid";
-
-            const ansBox = document.createElement("div");
-            ansBox.className = "starred-box";
-            const ansLabel = document.createElement("span");
-            ansLabel.className = "starred-box-label";
-            ansLabel.textContent = "Your Answer";
-            const ansText = document.createElement("p");
-            ansText.textContent = item.answer || "No answer provided.";
-            ansBox.append(ansLabel, ansText);
-
-            const fbBox = document.createElement("div");
-            fbBox.className = "starred-box starred-box--teal";
-            const fbLabel = document.createElement("span");
-            fbLabel.className = "starred-box-label";
-            fbLabel.textContent = "Yori's Feedback & Tip";
-            const fbText = document.createElement("p");
-            fbText.textContent = item.feedback || "No feedback recorded.";
-            fbBox.append(fbLabel, fbText);
-            if (item.improvementTip) {
-              const tipText = document.createElement("p");
-              tipText.style.marginTop = "8px";
-              tipText.style.color = "#0f5c58";
-              tipText.style.fontWeight = "500";
-              tipText.textContent = `Tip: ${item.improvementTip}`;
-              fbBox.append(tipText);
-            }
-
-            grid.append(ansBox, fbBox);
-            detailBody.append(grid);
-
-            if (item.practiceAnswer) {
-              const practiceBox = document.createElement("div");
-              practiceBox.className = "starred-practice-box";
-              const pLabel = document.createElement("span");
-              pLabel.className = "starred-box-label";
-              pLabel.textContent = "Latest Practice Answer";
-              const pText = document.createElement("p");
-              pText.style.margin = "0";
-              pText.style.fontSize = "13.5px";
-              pText.style.lineHeight = "1.6";
-              pText.style.color = "#334155";
-              pText.style.whiteSpace = "pre-wrap";
-              pText.textContent = item.practiceAnswer;
-              practiceBox.append(pLabel, pText);
-              detailBody.append(practiceBox);
-            }
-
-            qDetails.append(qSummary, detailBody);
-            qList.append(qDetails);
-          });
-
-        details.append(qList);
-        starredContainer.append(details);
-      });
-    }
-
     function renderInterviews(force = false) {
-      if (statusFilter === "starred") {
-        renderedHistorySignature = null;
-        renderStarredQuestions();
-        return;
-      }
-      if (starredContainer) starredContainer.classList.add("is-hidden");
       listContainer.classList.remove("is-hidden");
       const signature = `${statusFilter}::${searchTerm}::${historySignature(account.interviews)}`;
       if (!force && signature === renderedHistorySignature) return;
@@ -3419,11 +3148,14 @@
       if (emptyContainer) emptyContainer.classList.toggle("is-hidden", noInterviews === false);
       if (noResultsContainer) noResultsContainer.classList.toggle("is-hidden", noMatches === false);
 
+      // Keep every attempt of a matching group visible so filtering/searching never hides other attempts.
+      const matchedGroupKeys = new Set(visible.map(item => item.rootInterviewId || item.id));
       const groups = new Map();
-      for (const item of visible) {
-        const key = item.rootInterviewId || item.id;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(item);
+      const displayedItems = [];
+      for (const [key, attempts] of allGroups) {
+        if (!matchedGroupKeys.has(key)) continue;
+        groups.set(key, attempts);
+        displayedItems.push(...attempts);
       }
       function createRenameButton(label, onClick) {
         const btn = document.createElement("button");
@@ -3575,7 +3307,7 @@
         groupContainers.set(key, container);
         listContainer.append(container);
       }
-      [...visible].sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
+      displayedItems.sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
         const index = account.interviews.findIndex(x => x.id === interview.id);
         const key = interview.rootInterviewId || interview.id;
         const isNested = (groups.get(key)?.length || 0) > 1;
@@ -3641,7 +3373,7 @@
         const actionLink = document.createElement("a");
         actionLink.className = "btn btn-secondary btn-session-action btn-row-primary";
         actionLink.href = interview.finished
-          ? "report.html"
+          ? (interview.server && interview.id ? `report.html?id=${encodeURIComponent(interview.id)}` : "report.html")
           : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
         actionLink.textContent = interview.finished ? "View Report" : "Continue";
         actionLink.addEventListener("click", () => {
@@ -3699,19 +3431,13 @@
     filterPills.forEach(pill => {
       pill.addEventListener("click", () => {
         statusFilter = pill.dataset.statusFilter || "all";
-        const nextUrl = statusFilter === "starred"
-          ? `${window.location.pathname}${window.location.search}#starred`
-          : `${window.location.pathname}${window.location.search}`;
-        if (window.location.hash !== (statusFilter === "starred" ? "#starred" : "")) {
-          window.history.replaceState(null, "", nextUrl);
-        }
         setFilterButtons();
         renderInterviews();
       });
     });
     clearFiltersBtn?.addEventListener("click", () => {
       searchTerm = "";
-      if (statusFilter !== "starred") statusFilter = "all";
+      statusFilter = "all";
       if (searchInput) searchInput.value = "";
       setFilterButtons();
       renderInterviews();
@@ -3719,7 +3445,7 @@
     });
     setFilterButtons();
 
-    if (hasCached || statusFilter === "starred") {
+    if (hasCached) {
       renderInterviews();
       syncInterviewsFromServer();
     } else {
@@ -3780,8 +3506,6 @@
     }
 
     function updateReportStarredCount(interview = null) {
-      const countEl = $("#report-starred-count");
-      if (countEl) countEl.textContent = String(getStarredQuestions().length);
       const retakeCountEl = $("#report-retake-starred-count");
       const retakeStarredBtn = $("#retake-starred-btn");
       if (interview && (retakeCountEl || retakeStarredBtn)) {
@@ -4442,7 +4166,7 @@
         const actionLink = document.createElement("a");
         actionLink.className = "btn btn-secondary btn-session-action";
         actionLink.href = interview.finished
-          ? "report.html"
+          ? (interview.server && interview.id ? `report.html?id=${encodeURIComponent(interview.id)}` : "report.html")
           : (interview.server && interview.id ? `interview.html?id=${encodeURIComponent(interview.id)}` : "interview.html");
         actionLink.textContent = interview.finished ? "View Report" : "Continue";
         actionLink.addEventListener("click", () => {
