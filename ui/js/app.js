@@ -3135,8 +3135,14 @@
       }
       const term = searchTerm.trim().toLowerCase();
       const visible = all.filter(item => {
+        const key = item.rootInterviewId || item.id;
+        const groupAttempts = allGroups.get(key) || [];
+        const root = groupAttempts.find(x => x.id === key) || groupAttempts[groupAttempts.length - 1];
+        const attemptLabel = `attempt ${item.attemptNumber || 1}`;
         const matchesSearch = !term ||
-          (typeof item.name === "string" && item.name.toLowerCase().includes(term));
+          (typeof item.name === "string" && item.name.toLowerCase().includes(term)) ||
+          (typeof root?.name === "string" && root.name.toLowerCase().includes(term)) ||
+          (groupAttempts.length > 1 && attemptLabel.includes(term));
         const matchesStatus = statusFilter === "all" ||
           (statusFilter === "finished" ? item.finished === true : item.finished !== true);
         return matchesSearch && matchesStatus;
@@ -3148,15 +3154,13 @@
       if (emptyContainer) emptyContainer.classList.toggle("is-hidden", noInterviews === false);
       if (noResultsContainer) noResultsContainer.classList.toggle("is-hidden", noMatches === false);
 
-      // Keep every attempt of a matching group visible so filtering/searching never hides other attempts.
-      const matchedGroupKeys = new Set(visible.map(item => item.rootInterviewId || item.id));
       const groups = new Map();
-      const displayedItems = [];
-      for (const [key, attempts] of allGroups) {
-        if (!matchedGroupKeys.has(key)) continue;
-        groups.set(key, attempts);
-        displayedItems.push(...attempts);
+      for (const item of visible) {
+        const key = item.rootInterviewId || item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
       }
+      const displayedItems = visible;
       function createRenameButton(label, onClick) {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -3279,20 +3283,25 @@
         input.select();
       }
 
+      const isFiltering = statusFilter !== "all" || term.length > 0;
       const groupContainers = new Map();
       for (const [key, attempts] of groups) {
-        const container = document.createElement(attempts.length > 1 ? "details" : "div");
+        const allGroupAttempts = allGroups.get(key) || attempts;
+        const isGroup = allGroupAttempts.length > 1;
+        const container = document.createElement(isGroup ? "details" : "div");
         container.className = "interview-attempt-group";
         container.dataset.groupId = key;
-        if (attempts.length > 1) {
+        if (isGroup) {
           const summary = document.createElement("summary");
-          const root = attempts.find(x => x.id === key) || attempts[attempts.length - 1];
+          const root = allGroupAttempts.find(x => x.id === key) || allGroupAttempts[allGroupAttempts.length - 1];
           const groupName = document.createElement("span");
           groupName.className = "attempt-group-name";
           groupName.textContent = root.name;
           const count = document.createElement("span");
           count.className = "attempt-count-badge";
-          count.textContent = `${attempts.length} attempts`;
+          count.textContent = attempts.length === allGroupAttempts.length
+            ? `${allGroupAttempts.length} attempts`
+            : `${attempts.length} / ${allGroupAttempts.length} attempts`;
           const chevron = document.createElement("span");
           chevron.className = "attempt-chevron";
           chevron.setAttribute("aria-hidden", "true");
@@ -3302,7 +3311,9 @@
           });
           summary.append(groupName, groupEditBtn, count, chevron);
           container.append(summary);
-          container.open = openGroups.has(key) ? openGroups.get(key) : attempts.some(x => x.id === account.activeId);
+          container.open = openGroups.has(key)
+            ? openGroups.get(key)
+            : (isFiltering || allGroupAttempts.some(x => x.id === account.activeId));
         }
         groupContainers.set(key, container);
         listContainer.append(container);
@@ -3310,7 +3321,7 @@
       displayedItems.sort((a, b) => (b.attemptNumber || 1) - (a.attemptNumber || 1)).forEach(interview => {
         const index = account.interviews.findIndex(x => x.id === interview.id);
         const key = interview.rootInterviewId || interview.id;
-        const isNested = (groups.get(key)?.length || 0) > 1;
+        const isNested = (allGroups.get(key)?.length || 0) > 1;
         const row = document.createElement("div");
         row.className = "storage-row-card";
         if (isNested) row.classList.add("is-nested");
