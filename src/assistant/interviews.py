@@ -17,6 +17,27 @@ from assistant.interview_schemas import (
 from assistant.interview_store import StoreConflict
 from assistant import interview_follow_up
 
+
+def _career_next_steps(report: dict, job_profile: dict) -> dict | None:
+    """Areas-to-improve extras: pay signal, apply links, practice material.
+
+    Wrapped so the enrichment - which crawls the live web - can never break a
+    finalize. Off, unconfigured or failed crawling yields None.
+    """
+    try:
+        from assistant import career_resources
+        if not career_resources.enabled():
+            return None
+        return career_resources.enrich(
+            {key: report.get(key) for key in (
+                "jd_alignment", "strengths", "weaknesses", "practice_plan",
+                "unassessed_note", "summary")},
+            job_profile,
+        )
+    except Exception as exc:  # noqa: BLE001 - finalize must not depend on the web
+        logger.warning("Career next steps skipped: %s", type(exc).__name__)
+        return None
+
 logger = logging.getLogger(__name__)
 
 
@@ -782,6 +803,12 @@ class InterviewService:
             if used_fallback:
                 notices.append("Contains mock/fallback output; not a real AI assessment.")
             report.update(used_fallback=used_fallback, notice=" ".join(notices))
+            # Crawled pay/apply/practice material for the Areas to Improve panel.
+            # Runs last so the coaching text it reads is already final, and so a
+            # crawling failure cannot discard the assessment above.
+            career = _career_next_steps(report, interview["job_profile"])
+            if career is not None:
+                report["career_next_steps"] = career
             interview.update(
                 name=request.name or interview["name"], status="finalized",
                 current_question=len(interview["questions"]) - 1,
