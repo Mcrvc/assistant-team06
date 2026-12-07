@@ -342,17 +342,31 @@ def test_normalise_folds_diacritics_case_and_whitespace():
     assert aiworker._normalise("và") == aiworker._normalise("va")
 
 
-def test_evidence_must_stay_strictly_verbatim(monkeypatch):
-    """Unlike the prose, evidence is matched exactly by the interview
-    service, so a diacritic-only difference must be refused there."""
+def test_evidence_with_casing_slip_maps_back_to_verbatim_span(monkeypatch):
+    """Minor casing or diacritic slips in evidence are matched back to the
+    verbatim substring of the answer instead of rejecting a valid grade."""
     monkeypatch.setattr(aiworker, "complete", lambda m, **o: _completion({
         "score": 8.0,
         "feedback": f'Ban neu "{GROUNDED_SPAN}".',
         "evidence": ["token bucket cho phep burst"],  # lower-case 't'
     }))
-    with pytest.raises(aiworker.EvidenceRejected) as excinfo:
-        aiworker.grade_answer_with_evidence("q?", ANSWER, RUBRIC)
-    assert excinfo.value.code == "evidence_not_found"
+    grade = aiworker.grade_answer_with_evidence("q?", ANSWER, RUBRIC)
+    assert grade["score"] == 8.0
+    assert grade["evidence"] == [GROUNDED_SPAN]
+    assert grade["used_fallback"] is False
+
+
+def test_feedback_with_short_quoted_terms_is_accepted(monkeypatch):
+    """Short technical terms in quotes (e.g. "REST", "edge cases") must not
+    trigger feedback_ungrounded."""
+    monkeypatch.setattr(aiworker, "complete", lambda m, **o: _completion({
+        "score": 7.5,
+        "feedback": f'Ban neu "{GROUNDED_SPAN}", can bo sung them ve "edge cases" va "REST".',
+        "evidence": [GROUNDED_SPAN],
+    }))
+    grade = aiworker.grade_answer_with_evidence("q?", ANSWER, RUBRIC)
+    assert grade["score"] == 7.5
+    assert grade["used_fallback"] is False
 
 
 # --------------------------------------------------------------------------
