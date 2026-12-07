@@ -62,10 +62,7 @@
         <!-- 1. AI Feedback Accuracy -->
         <section class="feedback-section" aria-labelledby="heading-grade-rating">
           <div class="feedback-section-head">
-            <div>
-              <h2 id="heading-grade-rating" class="feedback-section-title">How accurate was the AI-generated interview feedback?</h2>
-              <p class="feedback-section-hint">Pick the YORI expression that matches how fair and helpful the critique felt.</p>
-            </div>
+            <h2 id="heading-grade-rating" class="feedback-section-title">How accurate was the AI-generated interview feedback?</h2>
             <span class="feedback-tag-required">Required</span>
           </div>
 
@@ -195,10 +192,7 @@
         <!-- 2. Question Relevance -->
         <section class="feedback-section" aria-labelledby="heading-quality-rating">
           <div class="feedback-section-head">
-            <div>
-              <h2 id="heading-quality-rating" class="feedback-section-title">How appropriate were the interview questions for your target role?</h2>
-              <p class="feedback-section-hint">Rate from off-target to spot-on alignment with the job.</p>
-            </div>
+            <h2 id="heading-quality-rating" class="feedback-section-title">How appropriate were the interview questions for your target role?</h2>
             <span class="feedback-tag-required">Required</span>
           </div>
 
@@ -231,6 +225,84 @@
               <span>Spot-on</span>
             </div>
           </div>
+        </section>
+
+        <!-- 3. Usefulness -->
+        <section class="feedback-section" aria-labelledby="heading-usefulness-rating">
+          <div class="feedback-section-head">
+            <h2 id="heading-usefulness-rating" class="feedback-section-title">How useful was Yourin for your interview prep?</h2>
+            <span class="feedback-tag-required">Required</span>
+          </div>
+          <div class="relevance-scale-wrap">
+            <div class="relevance-segmented" role="radiogroup" aria-labelledby="heading-usefulness-rating">
+              <label class="relevance-segment"><input type="radio" name="usefulness_rating" value="1" required><span class="relevance-num">1</span></label>
+              <label class="relevance-segment"><input type="radio" name="usefulness_rating" value="2"><span class="relevance-num">2</span></label>
+              <label class="relevance-segment"><input type="radio" name="usefulness_rating" value="3"><span class="relevance-num">3</span></label>
+              <label class="relevance-segment"><input type="radio" name="usefulness_rating" value="4"><span class="relevance-num">4</span></label>
+              <label class="relevance-segment"><input type="radio" name="usefulness_rating" value="5"><span class="relevance-num">5</span></label>
+            </div>
+            <div class="relevance-endpoints" aria-hidden="true">
+              <span>Not useful</span>
+              <span>Helpful</span>
+              <span>Very useful</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Convenience -->
+        <section class="feedback-section" aria-labelledby="heading-convenience-rating">
+          <div class="feedback-section-head">
+            <h2 id="heading-convenience-rating" class="feedback-section-title">How convenient was Yourin vs. manual practice?</h2>
+            <span class="feedback-tag-required">Required</span>
+          </div>
+          <div class="relevance-scale-wrap">
+            <div class="relevance-segmented" role="radiogroup" aria-labelledby="heading-convenience-rating">
+              <label class="relevance-segment"><input type="radio" name="convenience_rating" value="1" required><span class="relevance-num">1</span></label>
+              <label class="relevance-segment"><input type="radio" name="convenience_rating" value="2"><span class="relevance-num">2</span></label>
+              <label class="relevance-segment"><input type="radio" name="convenience_rating" value="3"><span class="relevance-num">3</span></label>
+              <label class="relevance-segment"><input type="radio" name="convenience_rating" value="4"><span class="relevance-num">4</span></label>
+              <label class="relevance-segment"><input type="radio" name="convenience_rating" value="5"><span class="relevance-num">5</span></label>
+            </div>
+            <div class="relevance-endpoints" aria-hidden="true">
+              <span>Inconvenient</span>
+              <span>Okay</span>
+              <span>Very convenient</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Time Saved Comparison -->
+        <section class="feedback-section" aria-labelledby="heading-time-saved">
+          <div class="feedback-section-head">
+            <h2 id="heading-time-saved" class="feedback-section-title">How much time did Yourin save you?</h2>
+            <span class="feedback-tag-required">Required</span>
+          </div>
+
+          <div class="time-comparison-grid">
+            <div class="time-column">
+              <p class="time-column-label" id="label-manual-time">Without Yourin (manual prep &amp; review)</p>
+              <div class="time-option-row" role="radiogroup" aria-labelledby="label-manual-time">
+                <label class="choice-card time-chip"><input type="radio" name="manual_prep_minutes" value="15" required><span class="choice-card-label">15 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="manual_prep_minutes" value="30"><span class="choice-card-label">30 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="manual_prep_minutes" value="60"><span class="choice-card-label">60 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="manual_prep_minutes" value="90"><span class="choice-card-label">90 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="manual_prep_minutes" value="120"><span class="choice-card-label">120+ min</span></label>
+              </div>
+            </div>
+
+            <div class="time-column">
+              <p class="time-column-label" id="label-app-time">With Yourin (this session)</p>
+              <div class="time-option-row" role="radiogroup" aria-labelledby="label-app-time">
+                <label class="choice-card time-chip"><input type="radio" name="app_session_minutes" value="5" required><span class="choice-card-label">5 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="app_session_minutes" value="15"><span class="choice-card-label">15 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="app_session_minutes" value="25"><span class="choice-card-label">25 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="app_session_minutes" value="40"><span class="choice-card-label">40 min</span></label>
+                <label class="choice-card time-chip"><input type="radio" name="app_session_minutes" value="60"><span class="choice-card-label">60+ min</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="time-saved-banner is-hidden" id="time-saved-preview" aria-live="polite"></div>
         </section>
 
         <!-- 3. Question Difficulty & 4. Recommendation -->
@@ -306,7 +378,165 @@
             </div>
           </section>
         </div>
-        <!-- 5. Comments & Quick Tags -->
+        <!-- 7. Task Completion & Friction Points -->
+        <section class="feedback-section" aria-labelledby="heading-task-completed">
+          <div class="feedback-section-head">
+            <h2 id="heading-task-completed" class="feedback-section-title">Did you complete your interview flow without help?</h2>
+            <span class="feedback-tag-optional">Optional</span>
+          </div>
+          <div class="difficulty-grid" role="radiogroup" aria-labelledby="heading-task-completed">
+            <label class="choice-card">
+              <input type="radio" name="task_completed" value="smooth">
+              <span class="choice-card-label">Yes, smoothly</span>
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="task_completed" value="with_friction">
+              <span class="choice-card-label">Yes, with friction</span>
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="task_completed" value="failed">
+              <span class="choice-card-label">No, got stuck</span>
+            </label>
+          </div>
+
+          <div class="stuck-steps-block">
+            <p class="time-column-label" id="label-stuck-steps">Where did you hesitate or get stuck? (pick any)</p>
+            <div class="feedback-quick-tags stuck-steps-grid" role="group" aria-labelledby="label-stuck-steps">
+              <button type="button" class="feedback-tag-chip" data-stuck-step="Sign in / Profile" aria-pressed="false">Sign in / Profile</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="CV Upload / Parse" aria-pressed="false">CV Upload / Parse</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="Create Interview" aria-pressed="false">Create Interview</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="Voice / Answering" aria-pressed="false">Voice / Answering</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="Follow-up Question" aria-pressed="false">Follow-up Question</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="AI Grading Wait" aria-pressed="false">AI Grading Wait</button>
+              <button type="button" class="feedback-tag-chip" data-stuck-step="Report / History" aria-pressed="false">Report / History</button>
+              <button type="button" class="feedback-tag-chip feedback-tag-chip-smooth" data-stuck-step="Nowhere — smooth!" aria-pressed="false">Nowhere — smooth!</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. System Usability Scale (SUS - Brooke, 1996) -->
+        <section class="feedback-section" aria-labelledby="heading-sus">
+          <div class="feedback-section-head">
+            <div>
+              <h2 id="heading-sus" class="feedback-section-title">Quick Usability Check (SUS — 10 short statements)</h2>
+              <p class="feedback-section-hint">1 = Strongly disagree · 5 = Strongly agree</p>
+            </div>
+            <span class="sus-progress-pill" id="sus-progress-pill">0 / 10</span>
+          </div>
+
+          <div class="sus-matrix-wrap">
+            <div class="sus-matrix-header" aria-hidden="true">
+              <span>Statement</span>
+              <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+            </div>
+            <div class="sus-matrix-body" id="sus-matrix-body">
+              <div class="sus-row" role="radiogroup" aria-label="SUS 1: I think that I would like to use Yourin frequently.">
+                <span class="sus-statement">1. I think that I would like to use Yourin frequently.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q1" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q1" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q1" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q1" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q1" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 2: I found Yourin unnecessarily complex.">
+                <span class="sus-statement">2. I found Yourin unnecessarily complex.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q2" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q2" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q2" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q2" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q2" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 3: I thought Yourin was easy to use.">
+                <span class="sus-statement">3. I thought Yourin was easy to use.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q3" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q3" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q3" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q3" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q3" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 4: I think that I would need the support of a technical person to be able to use Yourin.">
+                <span class="sus-statement">4. I think that I would need the support of a technical person to be able to use Yourin.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q4" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q4" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q4" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q4" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q4" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 5: I found the various functions in Yourin were well integrated.">
+                <span class="sus-statement">5. I found the various functions in Yourin were well integrated.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q5" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q5" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q5" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q5" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q5" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 6: I thought there was too much inconsistency in Yourin.">
+                <span class="sus-statement">6. I thought there was too much inconsistency in Yourin.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q6" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q6" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q6" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q6" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q6" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 7: I would imagine that most people would learn to use Yourin very quickly.">
+                <span class="sus-statement">7. I would imagine that most people would learn to use Yourin very quickly.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q7" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q7" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q7" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q7" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q7" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 8: I found Yourin very cumbersome to use.">
+                <span class="sus-statement">8. I found Yourin very cumbersome to use.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q8" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q8" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q8" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q8" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q8" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 9: I felt very confident using Yourin.">
+                <span class="sus-statement">9. I felt very confident using Yourin.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q9" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q9" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q9" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q9" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q9" value="5"><span>5</span></label>
+              </div>
+              <div class="sus-row" role="radiogroup" aria-label="SUS 10: I needed to learn a lot of things before I could get going with Yourin.">
+                <span class="sus-statement">10. I needed to learn a lot of things before I could get going with Yourin.</span>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q10" value="1"><span>1</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q10" value="2"><span>2</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q10" value="3"><span>3</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q10" value="4"><span>4</span></label>
+                <label class="sus-radio-cell"><input type="radio" name="sus_q10" value="5"><span>5</span></label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. Most Confusing Moment -->
+        <section class="feedback-section" aria-labelledby="heading-confusing">
+          <div class="feedback-section-head">
+            <label id="heading-confusing" class="feedback-section-title" for="feedback-confusing">What was the most confusing moment?</label>
+            <span class="feedback-tag-optional">Optional</span>
+          </div>
+          <div class="feedback-textarea-wrap feedback-textarea-compact">
+            <textarea id="feedback-confusing" rows="2" maxlength="1000" placeholder="E.g., couldn't find the export/report button, unclear prompt..."></textarea>
+          </div>
+        </section>
+
+        <!-- 10. What Would Make You Use Yourin Regularly -->
+        <section class="feedback-section" aria-labelledby="heading-weekly-driver">
+          <div class="feedback-section-head">
+            <label id="heading-weekly-driver" class="feedback-section-title" for="feedback-weekly-driver">What would make you use Yourin regularly?</label>
+            <span class="feedback-tag-optional">Optional</span>
+          </div>
+          <div class="feedback-textarea-wrap feedback-textarea-compact">
+            <textarea id="feedback-weekly-driver" rows="2" maxlength="1000" placeholder="E.g., faster grading, industry-specific rubrics, progress tracking..."></textarea>
+          </div>
+        </section>
+
+        <!-- 11. Additional Comments & Quick Tags -->
         <section class="feedback-section feedback-section-comments" aria-labelledby="heading-comments">
           <div class="feedback-section-head">
             <label id="heading-comments" class="feedback-section-title" for="feedback-comments">
@@ -315,16 +545,17 @@
             <span class="feedback-tag-optional">Optional</span>
           </div>
 
-          <div class="feedback-quick-tags" role="group" aria-label="Quick feedback tags">
+          <div class="feedback-quick-tags comment-tags-grid" role="group" aria-label="Quick feedback tags">
             <button type="button" class="feedback-tag-chip" data-feedback-tag="Realistic questions" aria-pressed="false">Realistic questions</button>
             <button type="button" class="feedback-tag-chip" data-feedback-tag="Helpful AI critique" aria-pressed="false">Helpful AI critique</button>
-            <button type="button" class="feedback-tag-chip" data-feedback-tag="Too easy" aria-pressed="false">Too easy</button>
+            <button type="button" class="feedback-tag-chip" data-feedback-tag="Saved me time" aria-pressed="false">Saved me time</button>
+            <button type="button" class="feedback-tag-chip" data-feedback-tag="Slow AI response" aria-pressed="false">Slow AI response</button>
             <button type="button" class="feedback-tag-chip" data-feedback-tag="UI / audio bug" aria-pressed="false">UI / audio bug</button>
             <button type="button" class="feedback-tag-chip" data-feedback-tag="Repetitive prompts" aria-pressed="false">Repetitive prompts</button>
           </div>
 
           <div class="feedback-textarea-wrap">
-            <textarea id="feedback-comments" rows="4" maxlength="2000" placeholder="Tell us what worked well, what felt off, or any bugs you ran into..."></textarea>
+            <textarea id="feedback-comments" rows="3" maxlength="2000" placeholder="Tell us what worked well, what felt off, or any bugs you ran into..."></textarea>
             <div class="feedback-char-count" aria-live="polite">
               <span id="feedback-char-count">0 / 2000</span>
             </div>

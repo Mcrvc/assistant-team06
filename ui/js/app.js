@@ -4124,13 +4124,20 @@
 
     const feedbackForm = $("#feedback-form");
     const commentsInput = $("#feedback-comments");
+    const confusingInput = $("#feedback-confusing");
+    const weeklyDriverInput = $("#feedback-weekly-driver");
     const charCountEl = $("#feedback-char-count");
     const tagChips = $$("[data-feedback-tag]");
+    const stuckChips = $$("[data-stuck-step]");
+    const timeSavedPreview = $("#time-saved-preview");
+    const susMatrixBody = $("#sus-matrix-body");
+    const susProgressPill = $("#sus-progress-pill");
     const thankYouOverlay = $("#feedback-thankyou-overlay");
     const thankYouHomeBtn = $("#feedback-thankyou-home");
     const thankYouCloseBtn = $("#feedback-thankyou-close");
     const yoriCheerBtn = $("#yori-thankyou-cheer");
     const yoriCheerBubble = $("#yori-cheer-bubble");
+    let formOpenedAt = Date.now();
     const cheerMessages = [
       "Thank you! ✨",
       "You're awesome!",
@@ -4207,6 +4214,88 @@
     tagChips.forEach(chip => {
       chip.addEventListener("click", () => toggleFeedbackTag(chip));
     });
+
+    function updateTimeSavedPreview() {
+      if (!timeSavedPreview) return;
+      const manualVal = Number(radioValue("manual_prep_minutes") || 0);
+      const appVal = Number(radioValue("app_session_minutes") || 0);
+      if (!manualVal || !appVal) {
+        timeSavedPreview.classList.add("is-hidden");
+        timeSavedPreview.classList.remove("is-negative");
+        timeSavedPreview.textContent = "";
+        return;
+      }
+      const saved = manualVal - appVal;
+      const pct = Math.round((saved / manualVal) * 100);
+      timeSavedPreview.classList.remove("is-hidden");
+      if (saved > 0) {
+        timeSavedPreview.classList.remove("is-negative");
+        timeSavedPreview.textContent = `Estimated time saved: ~${saved} min (${pct}% faster than manual prep)`;
+      } else if (saved === 0) {
+        timeSavedPreview.classList.remove("is-negative");
+        timeSavedPreview.textContent = `Same duration as manual prep (~${appVal} min)`;
+      } else {
+        timeSavedPreview.classList.add("is-negative");
+        timeSavedPreview.textContent = `Took ~${Math.abs(saved)} min longer than manual prep — let us know what slowed you down below.`;
+      }
+    }
+
+    $$('input[name="manual_prep_minutes"], input[name="app_session_minutes"]').forEach(input => {
+      input.addEventListener("change", updateTimeSavedPreview);
+    });
+
+    function getSelectedStuckSteps() {
+      return stuckChips
+        .filter(chip => chip.classList.contains("is-active"))
+        .map(chip => chip.dataset.stuckStep || "")
+        .filter(Boolean);
+    }
+
+    function resetStuckChips() {
+      stuckChips.forEach(chip => {
+        chip.classList.remove("is-active");
+        chip.setAttribute("aria-pressed", "false");
+      });
+    }
+
+    stuckChips.forEach(chip => {
+      chip.addEventListener("click", () => {
+        const step = chip.dataset.stuckStep || "";
+        const nextActive = !chip.classList.contains("is-active");
+        if (nextActive && step === "Nowhere — smooth!") {
+          resetStuckChips();
+        } else if (nextActive) {
+          const smoothChip = stuckChips.find(c => c.dataset.stuckStep === "Nowhere — smooth!");
+          if (smoothChip) {
+            smoothChip.classList.remove("is-active");
+            smoothChip.setAttribute("aria-pressed", "false");
+          }
+        }
+        chip.classList.toggle("is-active", nextActive);
+        chip.setAttribute("aria-pressed", nextActive ? "true" : "false");
+      });
+    });
+
+    function getSusAnswers() {
+      const answers = [];
+      for (let i = 1; i <= 10; i += 1) {
+        const val = radioValue(`sus_q${i}`);
+        answers.push(val ? Number(val) : null);
+      }
+      return answers;
+    }
+
+    function updateSusProgress() {
+      if (!susProgressPill) return;
+      const count = getSusAnswers().filter(v => v !== null).length;
+      susProgressPill.textContent = `${count} / 10`;
+      susProgressPill.classList.toggle("is-complete", count === 10);
+    }
+
+    if (susMatrixBody) {
+      susMatrixBody.addEventListener("change", updateSusProgress);
+      updateSusProgress();
+    }
     if (commentsInput) {
       commentsInput.addEventListener("input", () => {
         syncChipsFromTextarea();
@@ -4250,25 +4339,63 @@
       feedbackForm.addEventListener("submit", async event => {
         event.preventDefault();
 
-        const gradeRating = radioValue("grade_rating");
-        const qualityRating = radioValue("quality_rating");
-        if (!gradeRating || !qualityRating) {
-          window.YourinErrors?.showToast?.("Please select a rating for both questions.", { type: "error" });
-          const missingInput = !gradeRating
-            ? feedbackForm.querySelector('input[name="grade_rating"]')
-            : feedbackForm.querySelector('input[name="quality_rating"]');
-          missingInput?.focus();
+        const requiredFields = [
+          ["grade_rating", "AI feedback accuracy"],
+          ["quality_rating", "question relevance"],
+          ["usefulness_rating", "usefulness"],
+          ["convenience_rating", "convenience"],
+          ["manual_prep_minutes", "manual prep time"],
+          ["app_session_minutes", "Yourin session time"]
+        ];
+        const values = {};
+        for (const [name, label] of requiredFields) {
+          values[name] = radioValue(name);
+          if (!values[name]) {
+            window.YourinErrors?.showToast?.(`Please select a rating for ${label}.`, { type: "error" });
+            feedbackForm.querySelector(`input[name="${name}"]`)?.focus();
+            return;
+          }
+        }
+
+        const susRaw = getSusAnswers();
+        const susAnswered = susRaw.filter(v => v !== null).length;
+        if (susAnswered > 0 && susAnswered < 10) {
+          window.YourinErrors?.showToast?.("Please complete all 10 usability statements (or leave them all blank).", { type: "warning" });
+          const firstMissingIdx = susRaw.findIndex(v => v === null);
+          feedbackForm.querySelector(`input[name="sus_q${firstMissingIdx + 1}"]`)?.focus();
           return;
         }
 
         const difficulty = radioValue("difficulty");
         const recommend = radioValue("would_recommend");
+        const taskCompleted = radioValue("task_completed");
+        const stuckSteps = getSelectedStuckSteps();
+        let sessionId = null;
+        try {
+          sessionId = new URLSearchParams(window.location.search).get("session_id") || null;
+        } catch (_) { /* Ignore URL parsing issues. */ }
+
         const payload = {
-          grade_rating: Number(gradeRating),
-          quality_rating: Number(qualityRating),
+          grade_rating: Number(values.grade_rating),
+          quality_rating: Number(values.quality_rating),
+          usefulness_rating: Number(values.usefulness_rating),
+          convenience_rating: Number(values.convenience_rating),
+          manual_prep_minutes: Number(values.manual_prep_minutes),
+          app_session_minutes: Number(values.app_session_minutes),
           difficulty: difficulty || null,
           comments: commentsInput?.value?.trim() || "",
-          would_recommend: recommend === null ? null : recommend === "true"
+          would_recommend: recommend === null ? null : recommend === "true",
+          task_completed: taskCompleted || null,
+          stuck_steps: stuckSteps.length ? stuckSteps : null,
+          sus_answers: susAnswered === 10 ? susRaw : null,
+          confusing_moment: confusingInput?.value?.trim() || "",
+          weekly_driver: weeklyDriverInput?.value?.trim() || "",
+          meta: {
+            app_version: "0.4.0-pilot",
+            device_type: window.innerWidth <= 720 ? "mobile" : "desktop",
+            form_duration_sec: Math.max(0, Math.round((Date.now() - formOpenedAt) / 1000)),
+            session_id: sessionId
+          }
         };
 
         const submitBtn = feedbackForm.querySelector('button[type="submit"]');
@@ -4289,7 +4416,11 @@
           }
           feedbackForm.reset();
           syncChipsFromTextarea();
+          resetStuckChips();
+          updateTimeSavedPreview();
+          updateSusProgress();
           updateCharCount();
+          formOpenedAt = Date.now();
           window.YourinErrors?.showToast?.("Feedback submitted — thank you!", { type: "success" });
           showThankYouOverlay();
         } catch (err) {
