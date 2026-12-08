@@ -225,10 +225,20 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
                         if r["score"] is not None and old["score"] is not None and r["score"] > old["score"]
                         and r["verdict"] in ("Good", "Needs Improvement") and old["verdict"] in ("Good", "Needs Improvement")
                     }
+                    def _has_detail(text: str) -> bool:
+                        return bool(re.sub(r"\bQ\d+\b", "", str(text or "")).strip(" :.,;-"))
+
                     normalized["improved_areas"] = [
                         area for area in normalized["improved_areas"]
                         if (tags := set(re.findall(r"\bQ\d+\b", area))) and tags.issubset(improved)
+                        and _has_detail(area)
                     ]
+                    normalized["remaining_gaps"] = [
+                        gap for gap in normalized["remaining_gaps"]
+                        if _has_detail(gap)
+                    ]
+                    if not normalized["remaining_gaps"]:
+                        normalized.pop("remaining_gaps", None)
                     base["comparison"] = normalized
                 except Exception as comp_exc:
                     logger.warning("Coaching comparison skipped: %s", comp_exc)
