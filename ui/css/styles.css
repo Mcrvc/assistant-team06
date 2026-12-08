@@ -5751,19 +5751,171 @@ body.has-loading { overflow: hidden; }
   .yori-state-sprite .robot-sprite { width: 96px; height: 106px; }
 }
 
-/* Crawled pay/job/practice material inside the coaching panel. */
-.career-range { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
-.career-basis, .career-disclaimer { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; }
-.career-disclaimer { font-style: italic; }
-.career-links { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 10px; }
-.career-link { min-width: 0; max-width: 100%; }
-.career-link a { overflow-wrap: anywhere; font-weight: 600; }
-.career-note { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; }
-.career-steps { margin: 10px 0 0; padding-left: 22px; }
-.career-steps > li { margin: 14px 0; }
-.career-goal { margin: 0 0 4px; font-size: 15px; font-weight: 600; line-height: 1.4; }
-.career-gap { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; }
-@media (max-width: 720px) { .career-links { gap: 10px 16px; } }
+/* Crawled pay/job/practice material embedded inside Next Practice Steps. */
+.career-next-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(32, 61, 67, 0.08);
+}
+.career-subblock {
+  display: flex;
+  flex-direction: column;
+}
+.career-subblock + .career-subblock {
+  padding-top: 12px;
+  border-top: 1px dashed rgba(32, 61, 67, 0.12);
+}
+.career-subblock-header {
+  margin-bottom: 8px;
+}
+.career-subblock-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.career-salary-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.career-range {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0e7490;
+}
+.career-range--empty {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.career-basis,
+.career-disclaimer {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.career-disclaimer {
+  font-style: italic;
+}
+.career-site-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.career-filter-pill {
+  appearance: none;
+  border: 1px solid #d7e3e0;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.career-filter-pill:hover {
+  border-color: #0e7490;
+  color: #0e7490;
+}
+.career-filter-pill.is-active {
+  background: #0e7490;
+  border-color: #0e7490;
+  color: #ffffff;
+}
+.career-roadmap-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.career-step-row + .career-step-row {
+  padding-top: 10px;
+  border-top: 1px solid rgba(32, 61, 67, 0.06);
+}
+.career-step-line {
+  margin: 0 0 6px !important;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #334155;
+}
+.career-step-num {
+  font-weight: 600;
+  color: var(--ink);
+}
+.career-link-list {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.career-link-row {
+  margin: 0;
+  line-height: 1.7;
+}
+.career-link-row + .career-link-row {
+  margin-top: 4px !important;
+}
+.career-link-row.is-hidden {
+  display: none;
+}
+.career-link-title {
+  font-size: 13.5px;
+  color: #334155;
+  margin-right: 6px;
+  overflow-wrap: anywhere;
+}
+.career-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #eef2f5;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-decoration: none;
+  vertical-align: middle;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.career-link-pill:hover {
+  background: #e2f1f4;
+  color: #0e7490;
+  text-decoration: none;
+}
+.career-link-arrow {
+  font-size: 11.5px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.career-link-pill:hover .career-link-arrow {
+  color: #0e7490;
+}
+.career-link-site {
+  white-space: nowrap;
+}
+.career-resources-toggle {
+  margin: 6px 0 0 18px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #0e7490;
+  padding: 2px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.career-resources-toggle:hover {
+  text-decoration: underline;
+}
 
 /* Microphone picker menu is anchored to the split-button corner. */
 .retake-name-note { margin: 0 0 16px; font-size: 14px; }

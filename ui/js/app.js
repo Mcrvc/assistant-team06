@@ -1043,7 +1043,7 @@
       } else {
         jobManualMode.classList.add("is-hidden");
         jobPasteMode.classList.remove("is-hidden");
-        if (jobModeHint) jobModeHint.textContent = "Don't have a job description or link?";
+        if (jobModeHint) jobModeHint.textContent = "Don't have a job description?";
         if (jobModeSwitchBtn) jobModeSwitchBtn.textContent = "Enter 4 fields manually";
       }
     }
@@ -2717,10 +2717,11 @@
       const loading = window.YourinUI?.loading?.show ? window.YourinUI.loading.show({
         title: "Finalizing your interview",
         eyebrow: "Please wait",
-        detail: "Checking your answers and building the report.",
+        detail: "Checking your answers and building your personalized report.",
         steps: [
           "Checking all answers are graded...",
-          "Finalizing your session...",
+          "Analyzing your answers and JD alignment...",
+          "Gathering salary range, job links, and study materials...",
           "Preparing your report..."
         ],
         coldStartAfter: null
@@ -3804,108 +3805,254 @@
       section.append(heading, list);
       parent.append(section);
     }
-    // One crawled link: site + title on the anchor, the "why it fits" note below.
-    function appendCareerLink(parent, link) {
-      if (!link || typeof link.url !== "string" || !link.url) return;
-      const row = document.createElement("div");
-      row.className = "career-link";
-      const anchor = document.createElement("a");
-      anchor.href = link.url;
-      anchor.target = "_blank";
-      anchor.rel = "noopener noreferrer";
-      anchor.textContent = [link.site, link.title].filter(Boolean).join(" · ");
-      row.append(anchor);
-      if (link.note) {
-        const note = document.createElement("p");
-        note.className = "career-note muted";
-        note.textContent = link.note;
-        row.append(note);
-      }
-      parent.append(row);
+    function safeExternalUrl(url) {
+      if (typeof url !== "string") return "";
+      const trimmed = url.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : "";
     }
-    // Crawled pay/job/practice material under "Areas to Improve". Every field is
-    // optional: the panel never invents a number or a link it was not given.
-    function appendCareerNextSteps(box, career) {
+    function siteSlug(site) {
+      return String(site || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "other";
+    }
+    function sourceHostLabel(src) {
+      try {
+        return new URL(src).hostname.replace(/^www\./i, "") || src;
+      } catch (_) {
+        return src;
+      }
+    }
+    // One crawled link rendered as a minimal bullet row: plain title + inline pill [↗ Site].
+    function createCareerLinkRow(link) {
+      const safeUrl = safeExternalUrl(link?.url);
+      if (!safeUrl) return null;
+      const row = document.createElement("li");
+      row.className = "career-link-row";
+      if (link.site) {
+        row.dataset.site = siteSlug(link.site);
+      }
+      const titleText = document.createElement("span");
+      titleText.className = "career-link-title";
+      titleText.textContent = link.title || safeUrl;
+      row.append(titleText);
+
+      const pill = document.createElement("a");
+      pill.className = "career-link-pill";
+      pill.href = safeUrl;
+      pill.target = "_blank";
+      pill.rel = "noopener noreferrer";
+      const arrow = document.createElement("span");
+      arrow.className = "career-link-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↗";
+      const siteLabel = document.createElement("span");
+      siteLabel.className = "career-link-site";
+      siteLabel.textContent = link.site || sourceHostLabel(safeUrl);
+      pill.append(arrow, siteLabel);
+      row.append(pill);
+      return row;
+    }
+    // Crawled pay/job/practice material embedded inside Next Practice Steps.
+    // Mutually exclusive:
+    // - hasGaps === true  -> practice roadmap only (no salary or apply links)
+    // - hasGaps === false -> pay range + where to apply only (no roadmap)
+    function appendCareerNextSteps(parentSection, career, options = {}) {
       if (!career || typeof career !== "object") return;
-      const salary = career.salary_insight && typeof career.salary_insight === "object" ? career.salary_insight : null;
-      const jobLinks = (Array.isArray(career.job_links) ? career.job_links : []).filter(Boolean);
-      const learningPath = (Array.isArray(career.learning_path) ? career.learning_path : []).filter(Boolean);
+      const hasGaps = options.hasGaps !== false;
+      const salary = !hasGaps && career.salary_insight && typeof career.salary_insight === "object"
+        ? career.salary_insight
+        : null;
+      const jobLinks = !hasGaps
+        ? (Array.isArray(career.job_links) ? career.job_links : []).filter(link => safeExternalUrl(link?.url))
+        : [];
+      const learningPath = hasGaps
+        ? (Array.isArray(career.learning_path) ? career.learning_path : []).filter(Boolean)
+        : [];
+
       if (!salary && !jobLinks.length && !learningPath.length) {
-        // Nothing was crawled (no search key / provider down): one honest line.
-        if (career.unavailable_reason) {
-          const reason = document.createElement("p");
-          reason.className = "muted";
-          reason.textContent = career.unavailable_reason;
-          box.append(reason);
-        }
         return;
       }
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "career-next-steps";
+
       if (salary) {
-        const section = document.createElement("section");
-        const heading = document.createElement("h3");
-        heading.textContent = "Pay range for this role";
-        const range = document.createElement("p");
-        range.className = "career-range";
+        const block = document.createElement("div");
+        block.className = "career-subblock career-salary-bar";
+        const top = document.createElement("div");
+        top.className = "career-salary-top";
+        const title = document.createElement("span");
+        title.className = "career-subblock-label";
+        title.textContent = "Pay range:";
+        const range = document.createElement("span");
+        range.className = salary.range_text ? "career-range" : "career-range career-range--empty muted";
         range.textContent = salary.range_text
-          || "No published pay range was found for this role and level right now.";
-        section.append(heading, range);
+          || "No published pay range found for this role.";
+        top.append(title, range);
+
+        const sources = Array.isArray(salary.sources) ? salary.sources.filter(Boolean) : [];
+        for (const src of sources) {
+          const safeSrc = safeExternalUrl(src);
+          if (safeSrc) {
+            const pill = document.createElement("a");
+            pill.className = "career-link-pill career-link-pill--source";
+            pill.href = safeSrc;
+            pill.target = "_blank";
+            pill.rel = "noopener noreferrer";
+            const arrow = document.createElement("span");
+            arrow.className = "career-link-arrow";
+            arrow.setAttribute("aria-hidden", "true");
+            arrow.textContent = "↗";
+            const label = document.createElement("span");
+            label.className = "career-link-title";
+            label.textContent = sourceHostLabel(safeSrc);
+            pill.append(arrow, label);
+            top.append(pill);
+          }
+        }
+        block.append(top);
+
         if (salary.basis) {
           const basis = document.createElement("p");
           basis.className = "career-basis muted";
           basis.textContent = salary.basis;
-          section.append(basis);
+          block.append(basis);
         }
         if (salary.disclaimer) {
           const disclaimer = document.createElement("p");
           disclaimer.className = "career-disclaimer muted";
           disclaimer.textContent = salary.disclaimer;
-          section.append(disclaimer);
+          block.append(disclaimer);
         }
-        box.append(section);
+        wrapper.append(block);
       }
+
       if (jobLinks.length) {
-        const section = document.createElement("section");
-        const heading = document.createElement("h3");
+        const block = document.createElement("div");
+        block.className = "career-subblock career-jobs-block";
+        const header = document.createElement("div");
+        header.className = "career-subblock-header";
+        const heading = document.createElement("span");
+        heading.className = "career-subblock-label";
         heading.textContent = "Where to apply";
-        const list = document.createElement("div");
-        list.className = "career-links";
-        for (const link of jobLinks) appendCareerLink(list, link);
+        header.append(heading);
+        block.append(header);
+
+        const sites = [...new Set(jobLinks.map(l => l.site).filter(Boolean))];
+        const list = document.createElement("ul");
+        list.className = "career-link-list";
+        for (const link of jobLinks) {
+          const row = createCareerLinkRow(link);
+          if (row) list.append(row);
+        }
+
+        if (sites.length >= 2) {
+          const filters = document.createElement("div");
+          filters.className = "career-site-filters";
+          filters.setAttribute("role", "group");
+          filters.setAttribute("aria-label", "Filter job links by site");
+          const makeFilterBtn = (label, slug, active = false) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "career-filter-pill" + (active ? " is-active" : "");
+            btn.textContent = label;
+            btn.addEventListener("click", () => {
+              filters.querySelectorAll(".career-filter-pill").forEach(b => b.classList.remove("is-active"));
+              btn.classList.add("is-active");
+              list.querySelectorAll(".career-link-row").forEach(row => {
+                row.classList.toggle("is-hidden", slug !== "all" && row.dataset.site !== slug);
+              });
+            });
+            return btn;
+          };
+          filters.append(makeFilterBtn("All", "all", true));
+          for (const site of sites) {
+            filters.append(makeFilterBtn(site, siteSlug(site), false));
+          }
+          block.append(filters);
+        }
+
         if (list.childElementCount) {
-          section.append(heading, list);
-          box.append(section);
+          block.append(list);
+          wrapper.append(block);
         }
       }
+
       if (learningPath.length) {
-        const section = document.createElement("section");
-        const heading = document.createElement("h3");
-        heading.textContent = "Practice roadmap";
+        const block = document.createElement("div");
+        block.className = "career-subblock career-roadmap-block";
+        const header = document.createElement("div");
+        header.className = "career-subblock-header";
+        const heading = document.createElement("span");
+        heading.className = "career-subblock-label";
+        heading.textContent = "Recommended materials";
+        header.append(heading);
+        block.append(header);
+
         const list = document.createElement("ol");
-        list.className = "career-steps";
-        for (const step of learningPath) {
-          if (!step || typeof step !== "object") continue;
+        list.className = "career-roadmap-list";
+        const INITIAL_RESOURCES = 4;
+        learningPath.forEach((step, idx) => {
+          if (!step || typeof step !== "object") return;
           const item = document.createElement("li");
-          const goal = document.createElement("h4");
-          goal.className = "career-goal";
-          goal.textContent = step.goal || "";
-          item.append(goal);
-          if (step.gap) {
-            const gap = document.createElement("p");
-            gap.className = "career-gap muted";
-            gap.textContent = step.gap;
-            item.append(gap);
+          item.className = "career-step-row";
+
+          const stepLine = document.createElement("p");
+          stepLine.className = "career-step-line";
+          const stepNum = document.createElement("span");
+          stepNum.className = "career-step-num";
+          stepNum.textContent = `Step ${idx + 1}. `;
+          stepLine.append(stepNum, document.createTextNode(step.goal || ""));
+          item.append(stepLine);
+
+          const rawResources = (Array.isArray(step.resources) ? step.resources : []).filter(r => safeExternalUrl(r?.url));
+          if (rawResources.length) {
+            const resources = document.createElement("ul");
+            resources.className = "career-link-list";
+            rawResources.forEach((link, rIdx) => {
+              const row = createCareerLinkRow(link);
+              if (!row) return;
+              if (rIdx >= INITIAL_RESOURCES) row.classList.add("is-hidden", "career-resource-extra");
+              resources.append(row);
+            });
+            item.append(resources);
+
+            const extraCount = resources.querySelectorAll(".career-resource-extra").length;
+            if (extraCount > 0) {
+              const toggleBtn = document.createElement("button");
+              toggleBtn.type = "button";
+              toggleBtn.className = "career-resources-toggle";
+              let expanded = false;
+              const updateLabel = () => {
+                toggleBtn.textContent = expanded
+                  ? "Show less"
+                  : `Show ${extraCount} more`;
+              };
+              updateLabel();
+              toggleBtn.addEventListener("click", () => {
+                expanded = !expanded;
+                resources.querySelectorAll(".career-resource-extra").forEach(el => {
+                  el.classList.toggle("is-hidden", !expanded);
+                });
+                updateLabel();
+              });
+              item.append(toggleBtn);
+            }
           }
-          const resources = document.createElement("div");
-          resources.className = "career-links";
-          for (const link of (Array.isArray(step.resources) ? step.resources : [])) {
-            appendCareerLink(resources, link);
-          }
-          if (resources.childElementCount) item.append(resources);
-          if (item.textContent.trim() || resources.childElementCount) list.append(item);
-        }
+
+          if (item.textContent.trim()) list.append(item);
+        });
+
         if (list.childElementCount) {
-          section.append(heading, list);
-          box.append(section);
+          block.append(list);
+          wrapper.append(block);
         }
+      }
+
+      if (wrapper.childElementCount) {
+        parentSection.append(wrapper);
       }
     }
     function renderCoaching(report, interview = null) {
@@ -3971,11 +4118,36 @@
         box.append(alignment);
       }
       if (!allSkipped) {
+        const noGaps = hasAnswered && !gaps.length;
         appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No assessed strength was recorded in this attempt."]);
-        appendCoaching(box, "Areas to Improve", report.weaknesses?.length ? report.weaknesses : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."]);
-        appendCoaching(box, "Next Practice Steps", report.practice_plan);
+        appendCoaching(
+          box,
+          "Areas to Improve",
+          report.weaknesses?.length
+            ? report.weaknesses
+            : (noGaps
+              ? ["No major gaps detected — you demonstrated all assessed criteria and are ready to apply for this role."]
+              : ["No assessed improvement item was recorded. Review any unassessed questions before drawing conclusions."])
+        );
+        const nextSection = document.createElement("section");
+        nextSection.className = "coaching-next-section";
+        const nextHeading = document.createElement("h3");
+        nextHeading.textContent = "Next Practice Steps";
+        nextSection.append(nextHeading);
+        if (Array.isArray(report.practice_plan) && report.practice_plan.length) {
+          const planList = document.createElement("ul");
+          for (const stepText of report.practice_plan) {
+            const row = document.createElement("li");
+            row.textContent = stepText;
+            planList.append(row);
+          }
+          nextSection.append(planList);
+        }
+        appendCareerNextSteps(nextSection, report.career_next_steps, { hasGaps: !noGaps });
+        if (nextSection.childElementCount > 1) {
+          box.append(nextSection);
+        }
       }
-      appendCareerNextSteps(box, report.career_next_steps);
       if (report.unassessed_note) {
         const note = document.createElement("p");
         note.textContent = report.unassessed_note;
@@ -3987,19 +4159,13 @@
           && !/only assessed answers are compared|changed assessment is not proof/i.test(comparison.summary)
           ? comparison.summary.trim()
           : "";
-        const hasImproved = Array.isArray(comparison.improved_areas) && comparison.improved_areas.length > 0;
-        const hasRemaining = Array.isArray(comparison.remaining_gaps) && comparison.remaining_gaps.length > 0;
-        if (compSummary || hasImproved || hasRemaining) {
+        if (compSummary) {
           const heading = document.createElement("h3");
           heading.textContent = `Progress vs. Previous Attempt (Attempt ${comparison.compared_to_attempt})`;
           box.append(heading);
-          if (compSummary) {
-            const text = document.createElement("p");
-            text.textContent = compSummary;
-            box.append(text);
-          }
-          appendCoaching(box, "Improved Areas", comparison.improved_areas);
-          appendCoaching(box, "Remaining Gaps", comparison.remaining_gaps);
+          const text = document.createElement("p");
+          text.textContent = compSummary;
+          box.append(text);
         }
       }
       cardsContainer.before(box);
