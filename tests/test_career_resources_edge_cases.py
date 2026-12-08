@@ -181,26 +181,45 @@ def test_identical_results_are_deduplicated_across_every_query():
 # ---------------------------------------------------------------------------
 # Budget
 # ---------------------------------------------------------------------------
-def test_a_search_after_the_budget_expires_never_runs():
-    run(coaching(gaps=["Write unit tests"]), {"title": "Backend Engineer"}, search=dead_search,
-        timeout=0)
+def test_a_search_after_the_budget_expires_never_runs(monkeypatch):
+    monkeypatch.setattr(cr._Deadline, "expired", lambda self: True)
+    calls = []
+
+    def tracking_search(query):
+        calls.append(query)
+        return []
+
+    run(coaching(gaps=["Write unit tests"]), {"title": "Backend Engineer"}, search=tracking_search)
+    assert calls == []
 
 
-def test_an_expired_deadline_stops_before_any_llm_call():
+def test_an_expired_deadline_stops_before_any_llm_call(monkeypatch):
+    monkeypatch.setattr(cr._Deadline, "expired", lambda self: True)
     calls = []
 
     def llm(messages, **kwargs):
         calls.append(messages)
         raise AssertionError("the model must not be called once the budget is gone")
 
-    result = assert_valid(run(coaching(gaps=["Write unit tests"]),
-                              {"title": "Backend Engineer"},
-                              search=lambda q: [Chunk(
-                                  "Backend Engineer Python 12-18M VND/month",
-                                  "https://secondtalent.com/rates")],
-                              timeout=0))
+    result = assert_valid(cr.enrich(
+        coaching(gaps=["Write unit tests"]),
+        {"title": "Backend Engineer"},
+        search=lambda q: [Chunk(
+            "Backend Engineer Python 12-18M VND/month",
+            "https://secondtalent.com/rates")],
+        complete=llm,
+    ))
     assert not calls
     assert result["used_fallback"] is True
+
+
+def test_material_score_rejects_conflicting_language_even_if_db_matches():
+    gap_stack = cr._stack_of("FastAPI PostgreSQL pagination")
+    wanted = cr._role_words("FastAPI PostgreSQL pagination")
+    node_mysql = {"title": "Node.js MySQL pagination tutorial"}
+    go_course = {"title": "Go backend API design"}
+    assert cr.material_score(node_mysql, wanted, gap_stack) < 0
+    assert cr.material_score(go_course, wanted, gap_stack) < 0
 
 
 # ---------------------------------------------------------------------------

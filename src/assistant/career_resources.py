@@ -421,7 +421,7 @@ _NOT_A_POSTING = re.compile(
 # own search URLs. urlsplit() drops the leading "?", so the keys themselves are
 # what identifies one.
 _SEARCH_QUERY_KEYS = frozenset({"query", "q", "search", "keyword", "keywords", "s", "term"})
-_SEARCH_STYLE = re.compile(r"/(search|tim-kiem|courses)\?", re.I)
+_SEARCH_STYLE = re.compile(r"/(search|tim-kiem)(?:/|$)", re.I)
 
 
 def _is_posting(url: str) -> bool:
@@ -665,7 +665,10 @@ def material_score(candidate: dict, wanted: set[str], gap_stack: set[str]) -> in
         score += 3
     title_stack = _stack_of(title)
     if gap_stack and title_stack:
-        score += 2 if (gap_stack & title_stack) else -50
+        if _stack_conflicts(gap_stack, title_stack):
+            score -= 50
+        elif gap_stack & title_stack:
+            score += 2
     elif title_words or title_stack:
         score += 1
     return score
@@ -695,12 +698,7 @@ def _stack_conflicts(gap_stack: set[str], title_stack: set[str]) -> bool:
     return False
 
 # Words that name a stack in a gap or a course title.
-_STACK_WORDS = (
-    "python", "fastapi", "django", "flask", "postgresql", "postgres", "sql",
-    "async", "pytest", "node", "nodejs", "express", "javascript", "typescript",
-    "mongodb", "mongo", "redis", "mysql", "react", "docker", "kubernetes",
-    "golang", "java", "spring", "ruby", "rails", "php", "laravel",
-)
+_STACK_WORDS = tuple(dict.fromkeys((*_LANG_OF, *_DB_OF)))
 
 
 _NOT_A_PAY_SOURCE = (
@@ -966,7 +964,7 @@ def clean_gap(text: str) -> str:
     not something a candidate should read as the thing to practise.
     """
     value = " ".join(str(text or "").split())
-    value = re.sub(r"^needs a clearer example:\s*", "", value, flags=re.I)
+    value = re.sub(r"^(?:needs a clearer example:\s*|you need a clearer example for\s+)", "", value, flags=re.I)
     value = re.sub(r"\s*\(\s*Q\d+(?:\s*,\s*Q\d+)*\s*\)\s*", "", value)
     value = re.sub(r"\bQ\d+\b", "", value)
     value = " ".join(value.split())
