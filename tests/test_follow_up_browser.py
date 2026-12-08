@@ -190,7 +190,7 @@ def test_follow_up_browser_round_trip(browser_page, website, monkeypatch):
     expect(cards.first).to_contain_text("This feedback grades your answer together with your follow-up reply.")
     expect(cards.first.locator(".feedback-eval-badge")).not_to_contain_text("/10")
     expect(page.locator("#report-overall")).not_to_contain_text("/10")
-    expect(page.locator("#report-notice")).not_to_contain_text("exact text matching")
+    expect(page.locator("#report-notice")).to_have_count(0)
     expect(cards.nth(1).locator(".report-follow-up")).to_have_count(0)
     expect(page.get_by_text("Evidence used for this score")).to_have_count(0)
     expect(cards.first.locator(".report-columns > section")).to_have_count(2)

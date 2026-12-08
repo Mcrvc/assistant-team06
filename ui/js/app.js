@@ -4040,17 +4040,6 @@
         overallItem.classList.add("is-hidden");
       }
 
-      const notice = $("#report-notice");
-      if (notice) {
-        const rawNotice = report && typeof report.notice === "string" ? report.notice : "";
-        const noticeText = rawNotice
-          .replace(/The overall comment was written by the offline fallback, not by the AI\./gi, "")
-          .replace(/Contains mock\/fallback output; not a real AI assessment\./gi, "")
-          .trim();
-        notice.textContent = noticeText;
-        notice.classList.toggle("is-hidden", !noticeText);
-      }
-
       const summary = $("#report-summary");
       const summaryText = $("#report-summary-text");
       if (summary && summaryText) {

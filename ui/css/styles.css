@@ -3852,16 +3852,6 @@ body.modal-open { overflow: hidden; }
   border-radius: 50%;
   animation: loading-spin 1s linear infinite;
 }
-.report-notice {
-  margin: 0 0 22px;
-  padding: 14px 18px;
-  border: 1px solid #f0c999;
-  border-radius: 12px;
-  background: #fef3e2;
-  color: #7a3f10;
-  font-size: 14px;
-  line-height: 1.6;
-}
 /* Overall feedback summary panel on the report page */
 .report-summary {
   margin-bottom: 24px;
