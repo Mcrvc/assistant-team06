@@ -3488,8 +3488,9 @@ body.auth-guard-open { overflow: hidden; }
   width: 42px;
   height: 42px;
   flex: 0 0 auto;
-  background: #CFFAFE;
-  color: #0E7490;
+  background: #e6f1ef;
+  color: #245b65;
+  border: 1px solid #cfe2de;
   border-radius: 12px;
   font-size: 14.5px;
   font-weight: 700;
