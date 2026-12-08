@@ -347,6 +347,27 @@
     return date ? date.getTime() : 0;
   }
 
+  function normalizeInterviewName(name) {
+    return String(name || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  }
+  function uniqueInterviewName(baseName, excludeId = null) {
+    const base = normalizeInterviewName(baseName) || "New Interview";
+    const taken = new Set(
+      (account.interviews || [])
+        .filter(item => item && item.id !== excludeId && item.sample !== true)
+        .map(item => normalizeInterviewName(item.name).toLowerCase())
+        .filter(Boolean)
+    );
+    if (!taken.has(base.toLowerCase())) return base;
+    let suffixNumber = 2;
+    while (suffixNumber < 1000) {
+      const suffix = ` (${suffixNumber})`;
+      const candidate = normalizeInterviewName(base.slice(0, 200 - suffix.length) + suffix);
+      if (!taken.has(candidate.toLowerCase())) return candidate;
+      suffixNumber += 1;
+    }
+    return normalizeInterviewName(base.slice(0, 190) + " " + Date.now().toString(36));
+  }
   function startInterview(customCV, customPdf, source) {
     const id = "interview-" + Date.now();
     let interviewCV = ["", "", "", ""];
@@ -371,7 +392,7 @@
 
     const item = {
       id,
-      name: "New Interview " + (account.interviews.length + 1),
+      name: uniqueInterviewName("New Interview " + (account.interviews.length + 1)),
       date: new Date().toLocaleDateString("en-GB"),
       finished: false,
       answers: ["", "", ""],
@@ -1107,6 +1128,12 @@
       } else {
         cvCustomMode.classList.add("is-hidden");
         cvSavedMode.classList.remove("is-hidden");
+        // Returning to the saved-CV banner must also restore the sync choice,
+        // otherwise the visible mode and the checkbox disagree.
+        if (syncCvCheckbox) {
+          syncCvCheckbox.checked = true;
+          saveJob();
+        }
       }
     }
 
@@ -1307,7 +1334,7 @@
       const payload = {
         job_profile: jobProfile,
         cv: cvText,
-        name: (jobTitle || "New Interview " + (account.interviews.length + 1)).slice(0, 200)
+        name: uniqueInterviewName(jobTitle || "New Interview " + (account.interviews.length + 1))
       };
 
       const submitButton = $("#job-form button[type='submit']");
@@ -2267,8 +2294,11 @@
       if (changingQuestion || exitTarget || saveQuitBtn.disabled) return;
       exitTarget = "dashboard.html";
       saveQuitBtn.disabled = true;
-      const originalLabel = saveQuitBtn.textContent;
-      saveQuitBtn.textContent = "Saving…";
+      saveQuitBtn.setAttribute("aria-busy", "true");
+      const saveQuitLabel = saveQuitBtn.querySelector("span");
+      const originalLabel = saveQuitLabel ? saveQuitLabel.textContent : saveQuitBtn.textContent;
+      if (saveQuitLabel) saveQuitLabel.textContent = "Saving…";
+      else saveQuitBtn.textContent = "Saving…";
       try {
         if (await persistInterviewBeforeExit()) {
           save();
@@ -2278,7 +2308,9 @@
       } catch (_) { /* Report the same failure below. */ }
       exitTarget = null;
       saveQuitBtn.disabled = false;
-      saveQuitBtn.textContent = originalLabel;
+      saveQuitBtn.removeAttribute("aria-busy");
+      if (saveQuitLabel) saveQuitLabel.textContent = originalLabel;
+      else saveQuitBtn.textContent = originalLabel;
       showAnswerError("Could not save your interview. Please try again.");
     });
 
@@ -2702,11 +2734,12 @@
 
       const skipNaming = shouldSkipNaming(interview);
       const name = skipNaming ? "" : $("#interview-name").value.trim();
-      const targetName = (name || interview.name || "New Interview").slice(0, 200);
-      if (!skipNaming && account.interviews.some(item =>
+      const requestedName = normalizeInterviewName(name || interview.name || "New Interview");
+      const duplicateName = account.interviews.some(item =>
         item && item.id !== interview.id
-        && String(item.name || "").trim().toLowerCase() === targetName.trim().toLowerCase()
-      )) {
+        && normalizeInterviewName(item.name).toLowerCase() === requestedName.toLowerCase()
+      );
+      if (!skipNaming && duplicateName) {
         window.YourinErrors?.showToast?.(
           "An interview with this name already exists. Please choose a different name.",
           { type: "error" }
@@ -2714,6 +2747,11 @@
         $("#interview-name")?.focus();
         return;
       }
+      // Resumed and retake sessions keep their saved name, but finalization
+      // must never create a second dashboard entry with the same title.
+      const targetName = skipNaming && duplicateName
+        ? uniqueInterviewName(requestedName, interview.id)
+        : requestedName;
       const loading = window.YourinUI?.loading?.show ? window.YourinUI.loading.show({
         title: "Finalizing your interview",
         eyebrow: "Please wait",
@@ -4294,9 +4332,9 @@
     const yoriCheerBubble = $("#yori-cheer-bubble");
     let formOpenedAt = Date.now();
     const cheerMessages = [
-      "Thank you! ✨",
+      "Thank you! \u2705",
       "You're awesome!",
-      "High five! 🙌",
+      "High five! \uD83D\uDE4C",
       "Thanks for helping me grow!"
     ];
     let cheerIndex = 0;
@@ -4449,6 +4487,7 @@
 
     if (susMatrixBody) {
       susMatrixBody.addEventListener("change", updateSusProgress);
+      susMatrixBody.addEventListener("input", updateSusProgress);
       updateSusProgress();
     }
     if (commentsInput) {
