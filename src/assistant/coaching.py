@@ -20,9 +20,23 @@ def clean(text, limit=2000):
 
 
 def tip_for(question):
+    """A coaching line for one question, spoken to the candidate.
+
+    This is the offline fallback, so it names the criterion rather than their
+    words - but it must not read like a form letter.
+    """
     criteria = question.get("criteria") or [c.get("good", "") for c in (question.get("rubric") or {}).get("criteria", [])]
-    focus = clean(next((c for c in criteria if c), "your personal actions and how you verified the result"), 500)
-    return "Revisit this criterion: " + focus + ". Add a specific example of what you did, why, and how you checked the outcome."
+    focus = clean(next((c for c in criteria if c), "your personal actions and how you verified the result"), 300)
+    openings = (
+        "Next time, take this further:",
+        "To make this land, add:",
+        "What would strengthen this:",
+        "Bring in one more layer here:",
+    )
+    # Deterministic per question, so the same question keeps one voice rather
+    # than cycling through every variant on each render.
+    pick = openings[sum(ord(ch) for ch in focus) % len(openings)]
+    return f"{pick} {focus}. Ground it in something you actually did, and say how you checked it worked."
 
 
 def summary_input(items, job_profile=None):
@@ -64,25 +78,29 @@ def _grouped(rows):
 
 def fallback(items, job_profile=None):
     payload = summary_input(items, job_profile)
-    result = {"summary": "Here is a summary of your demonstrated strengths and areas to focus on next.",
+    result = {"summary": "Here is where you stand after this round.",
               "jd_alignment": {"met": [], "gaps": []}, "strengths": [], "weaknesses": [],
               "practice_plan": [], "unassessed_note": None,
               "model": "rule-coaching", "used_fallback": True}
     good = [r for r in payload["items"] if r["verdict"] == "Good"]
     weak = [r for r in payload["items"] if r["verdict"] == "Needs Improvement"]
     for criterion, tags in _grouped(good):
-        result["strengths"].append(short(f"Strong on: {criterion} ({', '.join(tags)})."))
+        result["strengths"].append(short(f"You showed real strength on {criterion} ({', '.join(tags)})."))
         result["jd_alignment"]["met"].append({"requirement": criterion, "basis": ", ".join(tags)})
     for criterion, tags in _grouped(weak):
-        result["weaknesses"].append(short(f"Needs a clearer example: {criterion} ({', '.join(tags)})."))
+        result["weaknesses"].append(short(f"You need a clearer example for {criterion} ({', '.join(tags)})."))
         result["jd_alignment"]["gaps"].append({"requirement": criterion, "gap_detail": ", ".join(tags)})
     for row in weak:
         tip = short(row["improvement_tip"] or tip_for({"criteria": row["criteria"] or [row["question"]]}))
         if tip not in result["practice_plan"]:
             result["practice_plan"].append(tip)
     result["practice_plan"] = result["practice_plan"][:MAX_OVERVIEW_ITEMS]
-    if not result["practice_plan"]:
-        result["practice_plan"] = ["Practise a fresh example for each assessed criterion, explaining your action, reasoning and verification."]
+    # Only offer practice when there is a gap to work on. A candidate who met
+    # every criterion should be sent to the pay range and the apply links, not
+    # told to practise something they already demonstrated.
+    if not result["practice_plan"] and weak:
+        result["practice_plan"] = ["Take one criterion from above and rebuild your answer around a single "
+                                   "real situation: what you did, why, and how you checked it worked."]
     return result
 
 
@@ -132,6 +150,11 @@ def generate(items, job_profile, complete, timeout_s=None, previous_items=None):
             "Keep it short and general: summary at most 2 sentences; strengths, weaknesses and practice_plan "
             "at most 3 items each, one sentence (max 25 words) per item, describing themes across answers. "
             "Do not write one item per question and do not repeat per-question feedback. "
+            "Speak to the candidate as \"you\"; never call them \"the candidate\" or write about "
+            "\"the answer\". Warm and direct, like a mentor debriefing after a mock interview. "
+            "No audit phrasing such as \"does not address\" or \"fails to meet\". "
+            "When there are no gaps, return an EMPTY practice_plan: a candidate who met every "
+            "criterion must not be told to practise. "
             "jd_alignment: at most 3 met and 3 gaps; basis/gap_detail is a short phrase citing Q numbers. "
             "If previous_assessments are supplied, also return comparison {summary, improved_areas, remaining_gaps}. "
             "Compare only assessed answers to the same question. Cite Q numbers, never numeric scores. "
