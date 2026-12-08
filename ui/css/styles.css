@@ -5353,10 +5353,77 @@ body.has-loading { overflow: hidden; }
   }
 }
 
-/* Coaching and related attempts retain the existing report layout. */
-.coaching-report { padding: 28px; margin: 24px 0; overflow-wrap: anywhere; }
-.coaching-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
-.coaching-report li { margin: 10px 0; }
+/* Coaching summary matches the report card typography, surface tones, and framing. */
+.coaching-report {
+  padding: 28px 32px;
+  margin: 0 0 28px;
+  border-radius: 20px;
+  border: 1px solid rgba(14, 116, 144, 0.11);
+  box-shadow: 0 12px 32px rgba(14, 116, 144, 0.05);
+  overflow-wrap: anywhere;
+}
+.coaching-report > h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+}
+.coaching-report > p {
+  margin: 0 0 18px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.coaching-report > h3 {
+  margin: 22px 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #0E7490;
+}
+.coaching-report > h2 + h3 { margin-top: 16px; }
+.coaching-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  margin-bottom: 18px;
+}
+.coaching-grid > section,
+.coaching-report > section {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px;
+  margin: 0;
+  border: 1px solid #e4ece9;
+  border-radius: 16px;
+  background: #fbfdfc;
+}
+.coaching-report > section + section { margin-top: 16px; }
+.coaching-grid > section > h3,
+.coaching-report > section > h3 {
+  margin: 0 0 14px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid rgba(32, 61, 67, 0.08);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  color: var(--ink);
+}
+.coaching-report section p:not(.coaching-empty-message):not(.coaching-empty-subtext),
+.coaching-report section li {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #334155;
+}
+.coaching-report section ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.coaching-report section li { margin: 0; }
+.coaching-report section li + li { margin-top: 8px; }
 .improvement-tip, .previous-attempt { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 16px; }
 .interview-attempt-group { min-width: 0; }
 .interview-attempt-group > summary {
@@ -5408,9 +5475,13 @@ body.has-loading { overflow: hidden; }
 .storage-row-card.is-nested:hover { background-color: rgba(232, 242, 239, 0.8); }
 .attempt-title, .attempt-label { font-size: 14px; color: #3f666b; }
 .loading-tip { margin: 16px 0 0; font-size: 14px; min-height: 40px; }
-@media (max-width: 720px) { .coaching-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .coaching-report { padding: 22px 18px; }
+  .coaching-grid { grid-template-columns: 1fr; gap: 16px; }
+  .coaching-grid > section,
+  .coaching-report > section { padding: 16px; }
+}
 
-.coaching-grid > section, .coaching-report > section { padding: 18px; border: 1px solid var(--line); border-radius: 14px; margin: 16px 0; background: var(--soft); }
 .yori-state-card {
   --yori-card-border: #b8d7dc;
   --yori-card-bg: var(--soft);
@@ -5418,9 +5489,14 @@ body.has-loading { overflow: hidden; }
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
   gap: 10px;
   box-sizing: border-box;
+}
+.coaching-grid > section .yori-state-card {
+  flex: 1;
+  padding: 18px 12px;
 }
 .yori-state-pod {
   position: relative;
@@ -5483,13 +5559,14 @@ body.has-loading { overflow: hidden; }
   margin: 0;
   color: var(--yori-message);
   font-size: 0;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 0;
   text-align: center;
 }
 .coaching-empty-message::after {
   display: inline;
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.45;
   white-space: nowrap;
 }
@@ -5557,7 +5634,7 @@ body.has-loading { overflow: hidden; }
 }
 
 .coaching-empty-state--practice {
-  --yori-message: #b45309;
+  --yori-message: #9e4c14;
 }
 .coaching-empty-state--practice .yori-state-sprite .robot-sprite {
   transform-box: view-box;
@@ -5612,7 +5689,7 @@ body.has-loading { overflow: hidden; }
 }
 
 .coaching-empty-state--aced {
-  --yori-message: #047857;
+  --yori-message: #1c4952;
 }
 .coaching-empty-state--aced .yori-state-sprite .robot-sprite {
   transform-origin: 80px 150px;
