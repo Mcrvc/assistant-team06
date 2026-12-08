@@ -429,7 +429,9 @@ def test_rpc_preserves_retake_metadata_skips_and_coaching(rpc_repository):
     assert InterviewView.model_validate(public_view(restored)).attempt_number == 2
     assert restored["questions"] == first["questions"]
     assert restored["root_interview_id"] == first["id"]
-    assert repo.get(first["id"], OWNER)["report"]["unassessed_note"]
+    first_report = repo.get(first["id"], OWNER)["report"]
+    assert first_report["summary"]
+    assert first_report["unassessed_note"] is None
     assert len(repo.list_for_owner(OWNER)) == 2
     service.delete(OWNER, child["id"])
     assert len(repo.list_for_owner(OWNER)) == 1
