@@ -356,6 +356,8 @@ def _http_json(
             body = json.loads(raw)
         except json.JSONDecodeError:
             body = {"_raw": raw[:2000]}
+        if exc.code in (401, 403):
+            raise AiConfigError(f"HTTP {exc.code} from {url}: {_short(body)}") from exc
         if exc.code == 429:
             raise AiUnavailableError(f"rate limited by {url}: {_short(body)}") from exc
         if 500 <= exc.code < 600:
