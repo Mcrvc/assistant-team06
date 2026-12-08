@@ -78,7 +78,7 @@ def _grouped(rows):
 
 def fallback(items, job_profile=None):
     payload = summary_input(items, job_profile)
-    result = {"summary": "Here is where you stand after this round. The lines below cover only the questions you were asked, not every requirement of the role.",
+    result = {"summary": "Here is where you stand after this round.",
               "jd_alignment": {"met": [], "gaps": []}, "strengths": [], "weaknesses": [],
               "practice_plan": [], "unassessed_note": None,
               "model": "rule-coaching", "used_fallback": True}

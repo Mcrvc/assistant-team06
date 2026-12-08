@@ -1254,7 +1254,7 @@ EVIDENCE_SYSTEM = (
     "REPLY: {\"score\": 8.5, \"feedback\": \"You covered the technology and a "
     "measured result: \\\"I used Redis to cache the product lookup API\\\" "
     "and \\\"p99 dropped from 800ms to 120ms\\\", meeting the technical and "
-    "and the outcome criteria. You also thought about operations, with "
+    "the outcome criteria. You also thought about operations, with "
     "\\\"I added a 5-minute TTL to each key\\\". What I still don't see is "
     "how you handle cache invalidation when the source data changes.\", "
     "\"evidence\": [\"I used Redis to cache the product lookup API\", "
