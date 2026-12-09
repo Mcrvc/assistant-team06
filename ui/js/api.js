@@ -9,6 +9,11 @@
 
   let config = null;
   let supabaseClient = null;
+  // Memory-only reuse for the two startup consumers, never a persisted session check.
+  const AUTH_USER_DEDUPE_MS = 1500;
+  let currentUserPromise = null;
+  let cachedUser = null;
+  let userGeneration = 0;
   let resolveReady;
   let rejectReady;
 
@@ -167,6 +172,23 @@
     throw new Error(error?.message || "Authentication failed.");
   }
 
+  function clearCachedUser() {
+    userGeneration += 1;
+    cachedUser = null;
+    currentUserPromise = null;
+  }
+
+  async function mutateAuth(operation) {
+    // Clear both before and after: a pending lookup must not restore the old
+    // account, including when a mutation fails or the SDK emits no auth event.
+    clearCachedUser();
+    try {
+      return await operation();
+    } finally {
+      clearCachedUser();
+    }
+  }
+
   async function signUp(username, password, confirmPassword) {
     const client = await requireClient();
     const normalizedUsername = validateUsername(username);
@@ -175,11 +197,11 @@
       throw new Error("Passwords do not match.");
     }
 
-    const { data, error } = await client.auth.signUp({
+    const { data, error } = await mutateAuth(() => client.auth.signUp({
       email: usernameToEmail(normalizedUsername),
       password,
       options: { data: { username: normalizedUsername } }
-    });
+    }));
     if (error) authError(error);
 
     return {
@@ -195,10 +217,10 @@
     const normalizedUsername = validateUsername(username);
     if (!password) throw new Error("Password is required.");
 
-    const { data, error } = await client.auth.signInWithPassword({
+    const { data, error } = await mutateAuth(() => client.auth.signInWithPassword({
       email: usernameToEmail(normalizedUsername),
       password
-    });
+    }));
     if (error) authError(error);
 
     return { success: true, user: data.user, session: data.session };
@@ -206,7 +228,7 @@
 
   async function signOut() {
     const client = await requireClient();
-    const { error } = await client.auth.signOut();
+    const { error } = await mutateAuth(() => client.auth.signOut());
     if (error) authError(error);
     return { success: true };
   }
@@ -218,14 +240,34 @@
     return data.session || null;
   }
 
-  async function getCurrentUser() {
-    const client = await requireClient();
-    const { data, error } = await client.auth.getUser();
-    if (error) {
-      if (error.name === "AuthSessionMissingError") return null;
-      authError(error);
+  function getCurrentUser({ force = false } = {}) {
+    if (force) clearCachedUser();
+    if (currentUserPromise) return currentUserPromise;
+    if (cachedUser && Date.now() - cachedUser.at < AUTH_USER_DEDUPE_MS) {
+      return Promise.resolve(cachedUser.user);
     }
-    return data.user || null;
+    const generation = userGeneration;
+    const lookup = (async () => {
+      try {
+        const client = await requireClient();
+        const { data, error } = await client.auth.getUser();
+        // A session event supersedes this lookup. Reverify (or join the newer
+        // lookup): token refresh is not sign-out, and its user is still valid.
+        // Never return/cache stale data or clear a newer promise in finally.
+        if (generation !== userGeneration) return getCurrentUser();
+        if (error) {
+          if (error.name === "AuthSessionMissingError") return null;
+          authError(error);
+        }
+        const user = data.user || null;
+        cachedUser = { user, at: Date.now() };
+        return user;
+      } finally {
+        if (currentUserPromise === lookup) currentUserPromise = null;
+      }
+    })();
+    currentUserPromise = lookup;
+    return lookup;
   }
 
   async function isAuthenticated() {
@@ -237,16 +279,16 @@
     const client = await requireClient();
     if (!password) throw new Error("Password is required.");
 
-    const currentUser = await getCurrentUser();
+    const currentUser = await getCurrentUser({ force: true });
     if (!currentUser) throw new Error("You must be signed in to unlock editing.");
 
     const username = currentUser.user_metadata?.username;
     if (!username) throw new Error("Unable to retrieve the current username.");
 
-    const { data, error } = await client.auth.signInWithPassword({
+    const { data, error } = await mutateAuth(() => client.auth.signInWithPassword({
       email: usernameToEmail(username),
       password
-    });
+    }));
     if (error) authError(error);
     if (data.user?.id !== currentUser.id) {
       throw new Error("Authentication failed. The account does not match.");
@@ -257,7 +299,7 @@
 
   async function updateAccount({ password } = {}) {
     const client = await requireClient();
-    const currentUser = await getCurrentUser();
+    const currentUser = await getCurrentUser({ force: true });
     if (!currentUser) throw new Error("You must be signed in to update your account.");
 
     if (!password) {
@@ -265,7 +307,7 @@
     }
     validatePassword(password);
 
-    const { data, error } = await client.auth.updateUser({ password });
+    const { data, error } = await mutateAuth(() => client.auth.updateUser({ password }));
     if (error) authError(error);
     return { success: true, user: data.user };
   }
@@ -327,6 +369,14 @@
         }
       }
     );
+
+    // INITIAL_SESSION merely announces startup; all later events can change
+    // the session/account and must invalidate even without an app subscriber.
+    if (typeof supabaseClient.auth.onAuthStateChange === "function") {
+      supabaseClient.auth.onAuthStateChange(event => {
+        if (event !== "INITIAL_SESSION") clearCachedUser();
+      });
+    }
 
     return config;
   }

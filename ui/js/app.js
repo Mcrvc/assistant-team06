@@ -3447,8 +3447,16 @@
             : 0);
         const colProgress = document.createElement("div");
         colProgress.className = "col-progress-text";
-        colProgress.textContent = `${Math.min(answeredQuestions, totalQuestions)} / ${totalQuestions} Questions`;
-        if (interview.progress?.skipped) colProgress.textContent += ` - ${interview.progress.skipped} skipped`;
+        const progressMain = document.createElement("span");
+        progressMain.className = "progress-main";
+        progressMain.textContent = `${Math.min(answeredQuestions, totalQuestions)} / ${totalQuestions} Questions`;
+        colProgress.append(progressMain);
+        if (interview.progress?.skipped > 0) {
+          const progressSkipped = document.createElement("span");
+          progressSkipped.className = "progress-skipped";
+          progressSkipped.textContent = `${interview.progress.skipped} skipped`;
+          colProgress.append(progressSkipped);
+        }
 
         // Col 4: Status
         const colStatus = document.createElement("div");
@@ -3456,7 +3464,7 @@
 
         const status = document.createElement("span");
         status.className = "status" + (interview.finished ? "" : " unfinished");
-        status.textContent = interview.finished ? "Finished" : "Unfinished";
+        status.textContent = interview.finished ? "Finished" : "In Progress";
         colStatus.append(status);
 
         // Col 5: Actions (Continue / View report + Delete)
@@ -4759,7 +4767,7 @@
         statusWrap.className = "recent-item-status";
         const status = document.createElement("span");
         status.className = "status" + (interview.finished ? "" : " unfinished");
-        status.textContent = interview.finished ? "Finished" : "Unfinished";
+        status.textContent = interview.finished ? "Finished" : "In Progress";
         statusWrap.append(status);
 
         const actions = document.createElement("div");
