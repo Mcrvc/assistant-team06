@@ -2308,18 +2308,10 @@
       if (saveQuitLabel) saveQuitLabel.textContent = "Saving…";
       else saveQuitBtn.textContent = "Saving…";
       try {
-        if (await persistInterviewBeforeExit()) {
-          save();
-          leaveInterview("dashboard.html");
-          return;
-        }
-      } catch (_) { /* Report the same failure below. */ }
-      exitTarget = null;
-      saveQuitBtn.disabled = false;
-      saveQuitBtn.removeAttribute("aria-busy");
-      if (saveQuitLabel) saveQuitLabel.textContent = originalLabel;
-      else saveQuitBtn.textContent = originalLabel;
-      showAnswerError("Could not save your interview. Please try again.");
+        await persistInterviewBeforeExit();
+      } catch (_) { /* Still save locally and return to dashboard. */ }
+      save();
+      leaveInterview("dashboard.html");
     });
 
     const exitBackground = $$(".site-header, .interview-panel, .site-footer");
