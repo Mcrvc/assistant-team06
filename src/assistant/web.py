@@ -31,7 +31,10 @@ from assistant.interview_schemas import (
 )
 from assistant.interview_runtime import configured_repository
 from assistant.interviews import InterviewError, InterviewService, progress, public_view
-from assistant.user_api import ProfileStore, build_router as build_user_router, configured_profile_store
+from assistant.user_api import (
+    ProfileStore, build_router as build_user_router, configured_profile_store,
+    feedback_webhook_configured,
+)
 from assistant.ai import answer
 from assistant.tts import DEFAULT_TTS_VOICE, synthesize_tts_response
 
@@ -193,6 +196,7 @@ def create_app(*, service: InterviewService | None = None,
         cfg = get_env_config()
         return {"status": "ok", "supabase_configured": cfg.supabase_configured,
                 "jwks_configured": cfg.jwks_configured, "llm_configured": cfg.llm_configured,
+                "feedback_webhook_configured": feedback_webhook_configured(),
                 "interview_storage": os.environ.get("INTERVIEW_STORAGE", "auto")}
 
     @app.get("/api/config", tags=["Existing API"])

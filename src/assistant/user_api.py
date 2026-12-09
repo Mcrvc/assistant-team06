@@ -444,9 +444,17 @@ def feedback_notice(feedback: dict) -> str:
 _webhook_opener = build_opener(_NoAuthRedirect())
 
 
+def feedback_webhook_configured() -> bool:
+    url = os.environ.get("FEEDBACK_WEBHOOK_URL", "").strip().strip('"').strip("'")
+    if not url:
+        return False
+    parts = urlsplit(url)
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
 def send_feedback_notice(feedback: dict, url: Optional[str] = None, *, opener: Any = None) -> bool:
     """Post the notice to `FEEDBACK_WEBHOOK_URL`. Never raises: feedback is already saved."""
-    url = (url if url is not None else os.environ.get("FEEDBACK_WEBHOOK_URL", "")).strip()
+    url = (url if url is not None else os.environ.get("FEEDBACK_WEBHOOK_URL", "")).strip().strip('"').strip("'")
     if not url:
         return False
     parts = urlsplit(url)
@@ -456,12 +464,34 @@ def send_feedback_notice(feedback: dict, url: Optional[str] = None, *, opener: A
     text = feedback_notice(feedback)
     # Discord reads "content", Slack reads "text"; each ignores the other key.
     body = json.dumps({"content": text, "text": text}).encode()
-    request = UrlRequest(url, data=body, method="POST",
-                         headers={"Content-Type": "application/json", "User-Agent": "Yourin-feedback"})
+    request = UrlRequest(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "DiscordBot (https://assistant-team06-1.onrender.com, 1.0)",
+        },
+    )
     try:
-        with (opener or _webhook_opener).open(request, timeout=5) as response:
+        with (opener or _webhook_opener).open(request, timeout=10) as response:
             return 200 <= response.status < 300
-    except (HTTPError, URLError, OSError, ValueError) as exc:
+    except HTTPError as exc:
+        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+        try:
+            snippet = " ".join(exc.read(160).decode("utf-8", errors="replace").split())
+        except Exception:
+            snippet = ""
+        logger.warning(
+            "Feedback notice was not delivered: HTTP %s (%s)%s%s",
+            exc.code,
+            exc.reason,
+            f" retry_after={retry_after}" if retry_after else "",
+            f" body={snippet}" if snippet else "",
+        )
+        exc.close()
+        return False
+    except (URLError, OSError, ValueError) as exc:
         logger.warning("Feedback notice was not delivered: %s", type(exc).__name__)
         return False
 
