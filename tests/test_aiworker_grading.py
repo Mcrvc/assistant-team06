@@ -8,6 +8,7 @@ mock reply shown when a grade is refused. All offline.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 
 import pytest
 
@@ -788,7 +789,10 @@ def test_writer_prompt_pins_the_schema_limits():
     assert "NEVER reference documents" in system
     assert '"the job profile"' in system
     # Every slot sees the earlier questions and must not repeat one.
-    assert "Do NOT repeat an already-asked question" in system
+    assert "Do NOT repeat or" in system
+    assert "No candidate answers exist yet" in aiworker._slot_prompt(
+        {"phase": "starter", "difficulty": "easy", "focus": "motivation"},
+        {"seniority": "junior", "total": 1, "slots": []}, {}, {}, "", [], [])
     # The "why" field still ties the question to a concrete element.
     assert '"why"' in system
 
@@ -834,3 +838,63 @@ def test_questions_may_not_reference_documents_or_repeat_themselves():
         aiworker._validate_question(repeat, pool=pool,
                                     previous=[_question_payload(2)])
     assert aiworker._validate_question(_question_payload(3), pool=pool)["question"] == "Q3?"
+
+
+@pytest.mark.parametrize("text", [
+    "You mentioned juggling a coding assessment with database questions - how did you prioritize?",
+    "Earlier you said you fixed database latency. How did you verify it?",
+    "From your last answer, how did you debug the database?",
+    "Building on your previous answer, explain your test strategy.",
+    "You said earlier that you worked on PostgreSQL. What did you build?",
+])
+def test_pregenerated_questions_cannot_invent_candidate_statements(text):
+    item = _question_payload(1)
+    item["question"] = text
+    with pytest.raises(ValueError, match="candidate|answer"):
+        aiworker._validate_question(item)
+
+
+def test_unrelated_cv_quote_does_not_ground_another_candidate_claim():
+    item = _question_payload(1)
+    item["question"] = ('You mentioned "Led the migration of 12 services". '
+                        'You mentioned leading a banking merger - what changed?')
+    with pytest.raises(ValueError, match="candidate"):
+        aiworker._validate_question(item, cv_text=VALID_CV)
+
+
+def test_high_lexical_overlap_is_rejected_but_distinct_angles_are_allowed():
+    original = _question_payload(1)
+    original["question"] = "Walk me through how you debugged intermittent PostgreSQL transaction failures under heavy production load."
+    near_copy = _question_payload(2)
+    near_copy["question"] = "Walk me through how you debugged intermittent PostgreSQL transaction failures under heavy staging load."
+    with pytest.raises(ValueError, match="similar|repeat"):
+        aiworker._validate_question(near_copy, previous=[original])
+    distinct = _question_payload(3)
+    distinct["question"] = "How would you write a pytest integration test that verifies a failed PostgreSQL transaction leaves no task rows behind?"
+    assert aiworker._validate_question(distinct, previous=[original]) == distinct
+
+
+@pytest.mark.parametrize("repair_succeeds", [True, False])
+def test_candidate_claim_guard_uses_at_most_one_quality_repair(monkeypatch, repair_succeeds):
+    calls = []
+    bad = _question_payload(1)
+    bad["question"] = "You mentioned debugging PostgreSQL transactions - explain the incident."
+    good = _question_payload(2)
+    good["question"] = "How would you debug a PostgreSQL transaction that failed halfway through creating a task?"
+
+    def complete(messages, **options):
+        calls.append((deepcopy(messages), options))
+        return _completion(good if repair_succeeds and len(calls) > 1 else bad)
+
+    monkeypatch.setattr(aiworker, "complete", complete)
+    slot = {"phase": "technical", "focus": "PostgreSQL transactions", "difficulty": "medium"}
+    plan = {"seniority": "junior", "total": 1, "slots": [slot]}
+    if repair_succeeds:
+        result = aiworker._write_slot_question(slot, plan, {"title": "Python backend"}, {}, "", [], [], timeout_s=9)
+        assert result["question"] == good["question"]
+    else:
+        with pytest.raises(ValueError, match="repair"):
+            aiworker._write_slot_question(slot, plan, {"title": "Python backend"}, {}, "", [], [], timeout_s=9)
+    assert len(calls) == 2
+    assert all(options["timeout_s"] == 9 for _, options in calls)
+    assert "candidate answers" in calls[0][0][1]["content"]
