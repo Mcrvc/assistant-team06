@@ -3,6 +3,14 @@
   "use strict";
 
   const page = document.body.dataset.page;
+  // Clean links left by older native auth forms before awaiting configuration.
+  // The forms now use POST; this cannot undo a URL already logged elsewhere.
+  if (page === "dashboard") {
+    const query = new URLSearchParams(window.location.search);
+    if (["username", "password", "confirm-password"].some(key => query.has(key))) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }
   const PUBLIC_PAGES = ["index", "sign-in", "sign-up"];
   // These routes show the shared sign-in prompt instead of a bare login page
   // when a guest opens them directly (js/auth-guard.js renders the modal).
@@ -4096,6 +4104,8 @@
     function renderCoaching(report, interview = null) {
       document.getElementById("coaching-report")?.remove();
       const items = Array.isArray(report?.items) ? report.items : [];
+      const unassessedCount = items.filter(item => !item || !["Good", "Needs Improvement"].includes(item.label)).length;
+      const allGood = items.length > 0 && items.every(item => item?.label === "Good") && !report.unassessed_note;
       const allSkipped = items.length > 0 && items.every(item => item && item.label === "Skipped");
       const itemAnsweredCount = items.filter(item => item && !["Skipped", "Unanswered"].includes(item.label)).length;
       const answeredCount = Math.max(
@@ -4142,7 +4152,7 @@
         } else {
           appendCoaching(alignment, "Demonstrated vs. JD", met.length ? met.map(x => `${x.requirement} - ${x.basis}`) : ["No demonstrated criterion was recorded for the assessed answers."]);
         }
-        if (hasAnswered && !gaps.length) {
+        if (!gaps.length && allGood) {
           appendCoachingEmpty(
             alignment,
             "Gaps vs. JD",
@@ -4150,13 +4160,17 @@
             "You demonstrated all assessed criteria for this role.",
             "coaching-empty-state--aced"
           );
+        } else if (!gaps.length && unassessedCount > 0) {
+          appendCoaching(alignment, "Gaps vs. JD", [
+            `No weaknesses recorded on answered questions, but ${unassessedCount} question(s) were not assessed.`
+          ]);
         } else {
           appendCoaching(alignment, "Gaps vs. JD", gaps.length ? gaps.map(x => `${x.requirement} - ${x.gap_detail}`) : ["No assessed gap was recorded. Unassessed questions are listed separately."]);
         }
         box.append(alignment);
       }
       if (!allSkipped) {
-        const noGaps = hasAnswered && !gaps.length;
+        const noGaps = allGood && !gaps.length;
         appendCoaching(box, "Strengths", report.strengths?.length ? report.strengths : ["No assessed strength was recorded in this attempt."]);
         appendCoaching(
           box,

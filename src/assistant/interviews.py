@@ -727,13 +727,14 @@ class InterviewService:
                     })
             graded_scores = [item["score"] for item in items if item["score"] is not None]
             overall = round(sum(graded_scores) / len(graded_scores), 2) if graded_scores else None
+            enough_assessed = bool(graded_scores) and len(graded_scores) * 2 >= len(items)
             used_fallback = (interview["question_generation"]["used_fallback"]
                              or any(item["used_fallback"] for item in items))
             notices = []
             if unanswered_count:
                 notices.append(f"{unanswered_count} question(s) were left unanswered.")
             report = {"overall_score": overall, "items": items,
-                      "label": ("Good" if overall >= 6 else "Needs Improvement") if overall is not None else "Incomplete"}
+                      "label": ("Good" if overall >= 6 else "Needs Improvement") if enough_assessed else "Incomplete"}
             answered_follow_ups = [dict(f) for f in follow_ups(interview)
                                    if f["status"] == "answered" or (f["status"] == "skipped" and f.get("question"))]
             report["follow_ups"] = answered_follow_ups
