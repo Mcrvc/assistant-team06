@@ -568,6 +568,10 @@ class InterviewService:
         grading_id = str(uuid4())
 
         def already_applied(interview: dict) -> bool:
+            # A replay check must not crash on an index outside the interview;
+            # change() reports that as 400 invalid_question.
+            if index >= len(interview["answers"]):
+                return False
             answer = interview["answers"][index]
             return (interview["status"] != "finalized" and answer["text"] == request.text
                     and answer["grading_status"] in ("pending", "graded")

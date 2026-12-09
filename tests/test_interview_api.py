@@ -148,3 +148,23 @@ def test_invalid_job_returns_422_with_a_retry_message(tmp_path):
             assert 'different job description' in body['error']['message']
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("finalize_first", [False, True])
+def test_out_of_range_answer_with_previous_revision_is_not_a_server_error(service, finalize_first):
+    # Bug: the replay check read answers[index] before the index was validated,
+    # so a stale revision plus an unknown question index returned 500.
+    with TestClient(create_app(service=service, auth_resolver=lambda request: "verified-a"),
+                    raise_server_exceptions=False) as client:
+        created = client.post("/api/interviews", json=JOB).json()
+        url = "/api/interviews/" + created["id"]
+        revision = created["revision"]
+        if finalize_first:
+            revision = client.post(url + "/finalize", json={"revision": revision}).json()["revision"]
+        else:
+            revision = client.post(url + "/answers/0", json={"revision": revision, "text": ANSWER}).json()["revision"]
+        reply = client.post(url + "/answers/99", json={"revision": revision - 1, "text": ANSWER})
+        assert reply.status_code == 409
+        assert reply.json()["error"]["code"] == ("already_finalized" if finalize_first else "revision_conflict")
+        current = client.post(url + "/answers/99", json={"revision": revision, "text": ANSWER})
+        assert current.status_code == (409 if finalize_first else 400)
