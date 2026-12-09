@@ -152,10 +152,13 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # separators between digits. Anchored with (?<!\d) / (?!\d) so it never fires
 # in the middle of a longer digit run, and it needs >= 9 digits so years
 # ("2019"), counts ("3 nam") and versions ("v3.2") are left untouched.
+# The country code and a landline area code may also be written in brackets:
+# "(+84) 912.345.678", "+84 (0) 912 345 678", "(028) 3835 4266".
 _PHONE_RE = re.compile(
     r"(?<!\d)"
-    r"(?:\+84[\s.\-]?\d(?:[\s.\-]?\d){7,9}"   # +84 912 345 678 (10-12 digits)
-    r"|0\d(?:[\s.\-]?\d){7,10})"              # 0912 345 678   (9-12 digits)
+    r"(?:\(?\+84\)?[\s.\-]?(?:\(0\)[\s.\-]?)?\d(?:[\s.\-]?\d){7,9}"  # +84 912 345 678
+    r"|\(0\d{1,3}\)[\s.\-]?\d(?:[\s.\-]?\d){6,8}"                 # (028) 3835 4266
+    r"|0\d(?:[\s.\-]?\d){7,10})"                                   # 0912 345 678
     r"(?!\d)"
 )
 
