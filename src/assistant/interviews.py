@@ -16,6 +16,7 @@ from assistant.interview_schemas import (
 )
 from assistant.interview_store import StoreConflict
 from assistant import interview_follow_up
+from assistant.generation_timing import stage
 
 
 def _career_next_steps(report: dict, job_profile: dict) -> dict | None:
@@ -184,7 +185,8 @@ class InterviewService:
 
     def create(self, owner_id: str, request: CreateInterview) -> dict:
         from assistant.parsing import parse_job_profile
-        parsed_job = parse_job_profile(request.job_profile)
+        with stage("parse_job"):
+            parsed_job = parse_job_profile(request.job_profile)
         job_profile = parsed_job.model_dump()
         try:
             generated = self._questions_for(job_profile, request.cv)
@@ -202,7 +204,8 @@ class InterviewService:
             "status": "in_progress", "report": None, "revision": 0, "version": 0,
             "created_at": now, "updated_at": now,
         }
-        self.repository.create(interview)
+        with stage("storage"):
+            self.repository.create(interview)
         return interview
 
     def _questions_for(self, job_profile: dict, cv: str | None) -> dict:
@@ -213,9 +216,11 @@ class InterviewService:
         supplies questions, the provider's job-validity gate still runs so
         invalid or illegal job profiles are refused consistently.
         """
-        bank_questions = self._bank_questions(job_profile)
+        with stage("question_bank"):
+            bank_questions = self._bank_questions(job_profile)
         if bank_questions is not None:
-            self.ai.validate_job_profile(job_profile)
+            with stage("validate_job"):
+                self.ai.validate_job_profile(job_profile)
             return {"questions": bank_questions, "model": "question-bank", "used_fallback": False}
         return self.ai.generate_questions(job_profile, cv)
 

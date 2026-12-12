@@ -85,6 +85,4 @@ def get_public_config() -> dict[str, Any]:
             if _is_real_value(cfg.supabase_publishable_key)
             else ""
         ),
-        "jwksConfigured": cfg.jwks_configured,
-        "llmConfigured": cfg.llm_configured,
     }

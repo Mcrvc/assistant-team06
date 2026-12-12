@@ -271,12 +271,16 @@ def test_http_500_maps_to_unavailable(monkeypatch):
 
 
 def test_http_400_maps_to_response_error(monkeypatch):
+    calls = []
     def boom(request, *a, **k):
+        calls.append(request)
         raise urllib.error.HTTPError(request.full_url, 400, "bad", {},
                                      __import__("io").BytesIO(b'{"error":"nope"}'))
     stub_http(monkeypatch, boom)
+    monkeypatch.setenv("AI_RETRIES", "2")
     with pytest.raises(AiResponseError):
         complete([{"role": "user", "content": "hi"}])
+    assert len(calls) == 1
 
 
 def test_empty_completion_raises(monkeypatch):

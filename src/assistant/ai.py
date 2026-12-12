@@ -99,6 +99,10 @@ class AiResponseError(AiError):
     """Model returned empty or malformed output."""
 
 
+class AiRequestRejected(AiResponseError):
+    """The server rejected the request. Sending it unchanged won't help."""
+
+
 # --------------------------------------------------------------------------
 # Value objects
 # --------------------------------------------------------------------------
@@ -313,7 +317,7 @@ def call_with_retry(
         bounded_timeout(120)
         try:
             return fn()
-        except AiConfigError:
+        except (AiConfigError, AiRequestRejected):
             raise
         except retryable as exc:
             last_error = exc
@@ -358,10 +362,14 @@ def _http_json(
             body = {"_raw": raw[:2000]}
         if exc.code in (401, 403):
             raise AiConfigError(f"HTTP {exc.code} from {url}: {_short(body)}") from exc
+        if exc.code == 408:
+            raise AiTimeoutError("HTTP 408: request timed out") from exc
         if exc.code == 429:
             raise AiUnavailableError(f"rate limited by {url}: {_short(body)}") from exc
         if 500 <= exc.code < 600:
             raise AiUnavailableError(f"server error {exc.code} from {url}: {_short(body)}") from exc
+        if 400 <= exc.code < 500:
+            raise AiRequestRejected(f"HTTP {exc.code} from {url}") from exc
         raise AiResponseError(f"HTTP {exc.code} from {url}: {_short(body)}") from exc
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, TimeoutError) or "timed out" in str(exc.reason).lower():

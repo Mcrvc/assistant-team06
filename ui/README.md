@@ -16,7 +16,7 @@ From the repository root (with virtual environment active):
 python -m assistant --ui
 ```
 
-This starts a local HTTP server from `src/assistant/web.py`, serves the `ui/` directory at `http://127.0.0.1:8000`, exposes the `/api/answer` endpoint backed by `src/assistant/ai.py`, and opens your browser.
+This starts the Yourin interview API from `src/assistant/web.py`, serves the `ui/` directory at `http://127.0.0.1:8000/app/`, and opens your browser. The legacy office assistant is available only through the CLI.
 
 ### Option 2: Static preview only
 `python -m http.server 8000 --directory ui` can preview the layout, but it does not provide `/api/config`, so authentication and API calls will not work. Use Option 1 for a functional local app. The browser also loads the Supabase SDK from jsDelivr, so internet access is required. Opening the files directly with `file://` is not supported for authentication.
