@@ -32,11 +32,16 @@ import re
 import sys
 import time
 import unicodedata
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
+from .generation_timing import stage
 from .ai import (
+    AiConfigError,
     AiError,
+    Completion,
     ContextChunk,
     complete,
     fetch_page,
@@ -300,10 +305,15 @@ def _do_research(
     report = callback or (lambda _msg: None)
     chunks: list[ContextChunk] = []
     sources: set[str] = set()
-    seen: set[str] = set()
+    searched_queries: set[str] = set()
+    fetched_urls: set[str] = set()
+    brief = f"Interview preparation brief:\n{topic}"
+    if queries:
+        suggestions = "\n".join(f"- {query}" for query in queries)
+        brief += f"\n\nSuggested searches (choose or adapt only if relevant):\n{suggestions}"
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": RESEARCHER_SYSTEM},
-        {"role": "user", "content": f"Interview preparation brief:\n{topic}\n\nBegin with SEARCH."},
+        {"role": "user", "content": f"{brief}\n\nBegin with SEARCH."},
     ]
     # Loop bounds use the names .env.example documents: AI_RESEARCH_TURNS
     # caps the model turns, AI_MAX_TOOL_CALLS caps the total SEARCH +
@@ -314,6 +324,8 @@ def _do_research(
     summary = ""
 
     for step in range(1, max_steps + 1):
+        if tool_calls >= max_tool_calls:
+            break
         try:
             bounded_timeout(120)
             completion = complete(messages, max_tokens=4096, temperature=0.3)
@@ -333,12 +345,26 @@ def _do_research(
                 messages.append({"role": "user",
                                  "content": "SEARCH needs a query. Try again."})
                 continue
+            query_key = " ".join(query.casefold().split())
+            if query_key in searched_queries:
+                messages.append({"role": "assistant", "content": reply})
+                messages.append({"role": "user",
+                                 "content": "Already searched for that query. Use a different "
+                                            "query, fetch a result, or reply FINAL."})
+                continue
             try:
                 bounded_timeout(120)
+                searched_queries.add(query_key)
+                tool_calls += 1
                 results = search_web(query, purpose=topic[:2000])
             except ResearchBudgetExpired:
                 break
-            tool_calls += 1
+            except AiError:
+                messages.append({"role": "assistant", "content": reply})
+                messages.append({"role": "user",
+                                 "content": "That search failed. Use a different query, "
+                                            "fetch a result, or reply FINAL."})
+                continue
             for chunk in results:
                 if chunk.source and chunk.source not in sources:
                     sources.add(chunk.source)
@@ -358,21 +384,24 @@ def _do_research(
             if not url:
                 messages.append({"role": "user", "content": "FETCH needs a URL. Try again."})
                 continue
-            if url in seen:
+            if url in fetched_urls:
                 messages.append({"role": "assistant", "content": reply})
                 messages.append({"role": "user",
-                                 "content": "Already fetched that page. Use a different "
+                                 "content": "Already tried that page. Use a different "
                                             "source or reply FINAL."})
                 continue
-            seen.add(url)
             try:
                 bounded_timeout(120)
+                fetched_urls.add(url)
+                tool_calls += 1
                 chunk = fetch_page(url)
-            except (AiError, ResearchBudgetExpired) as exc:
+            except ResearchBudgetExpired:
+                break
+            except AiError:
+                messages.append({"role": "assistant", "content": reply})
                 messages.append({"role": "user",
-                                 "content": f"That fetch failed: {exc}. Use another source."})
+                                 "content": "That fetch failed. Use another source or reply FINAL."})
                 continue
-            tool_calls += 1
             sources.add(url)
             chunks.append(chunk)
             messages.append({"role": "assistant", "content": reply})
@@ -390,7 +419,7 @@ def _do_research(
             summary = reply
             break
 
-        if step >= max_steps - 2 or tool_calls >= max_tool_calls:
+        if step >= max_steps - 2 and tool_calls < max_tool_calls:
             messages.append({
                 "role": "user",
                 "content": f"You have used {step} of {max_steps} steps and "
@@ -398,12 +427,15 @@ def _do_research(
                            "Reply FINAL: now with the facts you have.",
             })
 
-    if not summary:
-        if remaining() is not None and remaining() <= 0:
+    if not summary and chunks:
+        time_left = remaining()
+        if time_left is not None and time_left <= 0:
             summary = "\n".join(c.text[:1000] for c in chunks)
         else:
-            try: summary = _summarise_chunks(chunks)
-            except ResearchBudgetExpired: summary = "\n".join(c.text[:1000] for c in chunks)
+            try:
+                summary = _summarise_chunks(chunks)
+            except ResearchBudgetExpired:
+                summary = "\n".join(c.text[:1000] for c in chunks)
     return chunks, summary
 
 
@@ -658,14 +690,6 @@ MIN_QUESTIONS, MAX_QUESTIONS = 1, 15
 # (same policy as grading): the model often needs a second or third try
 # before the payload parses and validates.
 QUESTION_REPAIR_TURNS = 3
-
-# A provider hiccup (429, 5xx, timeout) on a single slot is retried this many
-# times before the slot is skipped, so one bad call never turns the questions
-# already written into a mock interview. When nothing written at all survives,
-# the provider really is down: the run stops so the service can fall back with
-# the honest flag instead of shipping a half-written interview.
-SLOT_PROVIDER_TURNS = 2
-SLOT_RETRY_DELAY_S = 2.0
 
 # The only fields the team's RubricCriterion schema accepts. A reasoning model
 # loves to add "why" or "weight"; the team schema forbids extra fields, so the
@@ -975,11 +999,16 @@ def _research_for_questions(job_profile: dict[str, Any],
     are still written from the JD/CV alone rather than failing the whole
     stage.
     """
+    from .research_budget import remaining
+    left = remaining()
+    if ((left is not None and left <= 0) or _env_int("AI_MAX_TOOL_CALLS", 10) <= 0
+            or _env_int("AI_RESEARCH_TURNS", 6) <= 0):
+        return "", []
     try:
         queries = plan_research(job_profile, cv)
         if not queries:
             return "", []
-        print(f"[plan] research topics: {queries}", file=sys.stderr)
+        print(f"[plan] research topics: {len(queries)}", file=sys.stderr)
         brief = (
             "JOB PROFILE:\n" + profile_summary(job_profile) +
             "\n\nCV:\n" + _cv_prompt_text(cv)
@@ -1075,11 +1104,20 @@ def _slot_prompt(slot: dict[str, Any], plan: dict[str, Any],
     return "\n".join(lines)
 
 
+def _draft_question(prompt: str, timeout_s: float | None) -> Completion:
+    with stage("write_question"):
+        return complete([
+            {"role": "system", "content": QUESTION_SYSTEM},
+            {"role": "user", "content": prompt},
+        ], max_tokens=2048, temperature=0.6, timeout_s=timeout_s)
+
+
 def _write_slot_question(slot: dict[str, Any], plan: dict[str, Any],
                          job_profile: dict[str, Any], cv: dict[str, Any],
                          notes: str, sources: list[str],
                          previous: list[dict[str, Any]],
-                         *, timeout_s: float | None = None) -> dict[str, Any]:
+                         *, timeout_s: float | None = None,
+                         draft: Future[Completion] | None = None) -> dict[str, Any]:
     """Stage C2: write ONE question for this slot, aware of the earlier ones.
 
     A question that fails validation or parsing gets up to
@@ -1104,8 +1142,12 @@ def _write_slot_question(slot: dict[str, Any], plan: dict[str, Any],
     ]
     quality_repairs = 0
     for turn in range(QUESTION_REPAIR_TURNS + 1):
-        completion = complete(
-            messages, max_tokens=2048, temperature=0.6, timeout_s=timeout_s)
+        if turn == 0:
+            completion = draft.result() if draft is not None else _draft_question(prompt, timeout_s)
+        else:
+            with stage("repair_question"):
+                completion = complete(
+                    messages, max_tokens=2048, temperature=0.6, timeout_s=timeout_s)
         try:
             payload = _extract_json(completion.text)
             if not isinstance(payload, dict):
@@ -1144,8 +1186,8 @@ def generate_questions(job_profile: dict[str, Any], cv: dict[str, Any],
       2. the planner decides how many questions, at what seniority, and the
          arc of phases from the CV + Job Profile + research; a missing or
          unusable CV removes cv slots instead of inventing a history;
-      3. each slot is written in its own call and sees the questions already
-         asked, so the interview builds instead of repeating itself.
+      3. draft up to two questions at once, then validate in plan order.
+         Repairs see every accepted question, including the paired draft.
 
     When the caller supplies no research (``notes`` blank AND ``sources``
     empty - the interview adapter always calls it that way) the worker runs
@@ -1157,7 +1199,7 @@ def generate_questions(job_profile: dict[str, Any], cv: dict[str, Any],
     if not notes.strip() and not sources:
         from assistant.research_budget import window, remaining, ResearchBudgetExpired
         started = time.monotonic()
-        with window():
+        with stage("research"), window():
             try:
                 researched_notes, researched_sources = _research_for_questions(job_profile, cv)
             except ResearchBudgetExpired:
@@ -1167,48 +1209,41 @@ def generate_questions(job_profile: dict[str, Any], cv: dict[str, Any],
         if researched_notes:
             notes, sources = researched_notes, researched_sources
 
-    plan = plan_interview(job_profile, cv, notes, timeout_s=timeout_s)
+    with stage("plan"):
+        plan = plan_interview(job_profile, cv, notes, timeout_s=timeout_s)
     print(f"[plan] {plan['total']} questions, seniority {plan['seniority']}: "
           + ", ".join(slot["phase"] for slot in plan["slots"]), file=sys.stderr)
 
     questions: list[dict[str, Any]] = []
-    for slot in plan["slots"][:plan["total"]]:
-        item: dict[str, Any] | None = None
-        for provider_turn in range(SLOT_PROVIDER_TURNS):
-            try:
-                item = _write_slot_question(slot, plan, job_profile, cv, notes,
-                                            sources, questions, timeout_s=timeout_s)
-                break
-            except ValueError as exc:
-                # The writer already spent its repair turns: one unusable slot
-                # is skipped, never allowed to sink the interview into mock.
-                print(f"[write] {slot['phase']} slot gave up ({exc}); "
-                      f"continuing without it", file=sys.stderr)
-                break
-            except AiError as exc:
-                # A provider hiccup on ONE slot (429, 5xx, timeout) must not
-                # throw away the questions already written. Retry the slot
-                # once, then keep the interview we have.
-                if provider_turn + 1 < SLOT_PROVIDER_TURNS:
-                    print(f"[write] {slot['phase']} provider blip "
-                          f"({type(exc).__name__}); retrying the slot",
-                          file=sys.stderr)
-                    time.sleep(SLOT_RETRY_DELAY_S)
+    slots = plan["slots"][:plan["total"]]
+    width = max(1, min(2, _env_int("AI_QUESTION_WORKERS", 2)))
+    with ThreadPoolExecutor(max_workers=width) as pool, stage("writing_total"):
+        for start in range(0, len(slots), width):
+            batch = slots[start:start + width]
+            drafts = []
+            for slot in batch:
+                prompt = _slot_prompt(slot, plan, job_profile, cv, notes, sources, questions)
+                drafts.append(pool.submit(copy_context().run, _draft_question, prompt, timeout_s))
+
+            # A failed first draft must not discard its already running sibling.
+            failure = None
+            for slot, draft in zip(batch, drafts):
+                try:
+                    item = _write_slot_question(slot, plan, job_profile, cv, notes,
+                                                sources, questions, timeout_s=timeout_s, draft=draft)
+                except ValueError:
+                    print(f"[write] {slot['phase']} slot failed validation", file=sys.stderr)
                     continue
-                if questions:
-                    print(f"[write] {slot['phase']} slot skipped after a "
-                          f"provider failure ({type(exc).__name__}); keeping "
-                          f"the {len(questions)} questions already written",
-                          file=sys.stderr)
-                    break
-                # Nothing usable at all: the provider is down, so stop here and
-                # let the service fall back with the honest flag.
-                raise
-        if item is None:
-            continue
-        questions.append(item)
-        print(f"[write] {slot['phase']} question {len(questions)}/{plan['total']}: "
-              f"{item['question'][:80]}", file=sys.stderr)
+                except AiError as exc:
+                    if not isinstance(failure, AiConfigError):
+                        failure = exc
+                    print(f"[write] {slot['phase']} slot skipped ({type(exc).__name__})", file=sys.stderr)
+                    continue
+                questions.append(item)
+            if failure is not None and not questions:
+                raise failure
+            if isinstance(failure, AiConfigError):
+                break
     if len(questions) < MIN_QUESTIONS:
         raise ValueError(
             f"only {len(questions)} usable questions, expected at least {MIN_QUESTIONS}")

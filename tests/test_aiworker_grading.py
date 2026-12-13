@@ -8,6 +8,7 @@ mock reply shown when a grade is refused. All offline.
 from __future__ import annotations
 
 import json
+import threading
 from copy import deepcopy
 
 import pytest
@@ -50,7 +51,6 @@ def offline(monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(
                             AssertionError("unit tests must not reach a provider")))
     monkeypatch.setenv("AI_RETRY_DELAY_S", "0")
-    monkeypatch.setattr(aiworker, "SLOT_RETRY_DELAY_S", 0)
     ai.reset_config_cache()
     yield
     ai.reset_config_cache()
@@ -154,6 +154,92 @@ def test_generate_questions_runs_one_call_per_planned_slot(monkeypatch):
     out = aiworker.generate_questions({"title": "x"}, {}, "notes", [])
     assert state["slots"] == 5  # 6 planned slots minus the cv slot
     assert [f"Q{i}?" for i in range(1, 6)] == [q["question"] for q in out["questions"]]
+
+
+def test_parallel_drafts_keep_order_and_repair_duplicate_before_next_pair(monkeypatch):
+    monkeypatch.setenv("AI_QUESTION_WORKERS", "2")
+    ready = threading.Event()
+    calls = []
+
+    def fake(messages, **options):
+        if messages[0]["content"] == aiworker.PLANNER_SYSTEM:
+            return _completion(_plan_payload(3, include_cv=False))
+        prompt = messages[1]["content"]
+        phase = prompt.split("phase: ")[1].split(";")[0]
+        calls.append(phase)
+        if phase == "starter":
+            assert ready.wait(2), "second draft did not run concurrently"
+            return _completion(_question_payload(1))
+        if phase == "experience":
+            if len(messages) == 2:
+                ready.set()
+                return _completion(_question_payload(1))
+            assert "Q1?" in prompt
+            return _completion(_question_payload(2))
+        assert "Q1?" in prompt and "Q2?" in prompt
+        return _completion(_question_payload(3))
+
+    monkeypatch.setattr(aiworker, "complete", fake)
+    result = aiworker.generate_questions({"title": "Python"}, {}, "notes", [])
+    assert [q["question"] for q in result["questions"]] == ["Q1?", "Q2?", "Q3?"]
+    assert len(calls) == 4
+
+
+def test_parallel_draft_failure_keeps_successful_sibling(monkeypatch):
+    monkeypatch.setenv("AI_QUESTION_WORKERS", "2")
+    def fake(messages, **options):
+        if messages[0]["content"] == aiworker.PLANNER_SYSTEM:
+            return _completion(_plan_payload(2, include_cv=False))
+        if "phase: starter" in messages[1]["content"]:
+            raise ai.AiTimeoutError("offline")
+        return _completion(_question_payload(2))
+    monkeypatch.setattr(aiworker, "complete", fake)
+    result = aiworker.generate_questions({"title": "Python"}, {}, "notes", [])
+    assert [q["question"] for q in result["questions"]] == ["Q2?"]
+
+
+def test_single_writer_sees_previous_question_on_first_draft(monkeypatch):
+    monkeypatch.setenv("AI_QUESTION_WORKERS", "1")
+    def fake(messages, **options):
+        if messages[0]["content"] == aiworker.PLANNER_SYSTEM:
+            return _completion(_plan_payload(2, include_cv=False))
+        if "phase: starter" in messages[1]["content"]:
+            return _completion(_question_payload(1))
+        assert "Q1?" in messages[1]["content"]
+        return _completion(_question_payload(2))
+    monkeypatch.setattr(aiworker, "complete", fake)
+    assert len(aiworker.generate_questions({}, {}, "notes", [])["questions"]) == 2
+
+
+def test_creation_logs_only_phase_timings_for_each_question(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from assistant.interview_ai import TeamInterviewAI
+    from assistant.interview_store import SQLAlchemyInterviewRepository
+    from assistant.interviews import InterviewService
+    from assistant.web import create_app
+
+    log = tmp_path / "timings.jsonl"
+    monkeypatch.setenv("PILOT_TIMING_LOG", str(log))
+    monkeypatch.setenv("INTERVIEW_QUESTION_BANK", "0")
+    _router_fake(monkeypatch, plan_total=3, include_cv=False)
+    store = SQLAlchemyInterviewRepository.local(tmp_path / "test.sqlite")
+    try:
+        service = InterviewService(store, TeamInterviewAI(worker=aiworker))
+        with TestClient(create_app(service=service, auth_resolver=lambda _: "demo-owner")) as client:
+            response = client.post("/api/interviews", json={"job_profile": {"title": "Python intern"}})
+            assert response.status_code == 201
+            assert response.json()["question_generation"]["used_fallback"] is False
+            client.get("/api/health")
+    finally:
+        store.close()
+    raw = log.read_text(encoding="utf-8")
+    creation, health = map(json.loads, raw.splitlines())
+    assert "demo-owner" not in raw and "Python intern" not in raw and "Q1?" not in raw
+    assert "stages_ms" not in health
+    stages = creation["stages_ms"]
+    assert {"parse_job", "question_bank", "research", "plan", "storage", "create"} <= stages.keys()
+    assert len(stages["write_question"]) == 3
+    assert all(ms >= 0 for timings in stages.values() for ms in timings)
 
 
 def test_generate_questions_falls_back_to_the_default_plan_when_the_planner_fails(monkeypatch):
@@ -617,7 +703,7 @@ def test_prompts_treat_inputs_as_untrusted_data():
 # Provider hiccups: one bad call must not mock a working AI
 # --------------------------------------------------------------------------
 def test_one_provider_blip_on_a_slot_keeps_the_written_questions(monkeypatch):
-    """A 429 on one slot is retried, then skipped: the interview survives."""
+    """A transient 429 recovers inside the provider's retry policy."""
     calls = {"n": 0}
 
     def fake(messages, **options):
@@ -625,10 +711,10 @@ def test_one_provider_blip_on_a_slot_keeps_the_written_questions(monkeypatch):
             return _completion(_plan_payload(4))
         calls["n"] += 1
         if calls["n"] == 3:
-            raise aiworker.AiError("429 rate limited")
+            raise ai.AiUnavailableError("429 rate limited")
         return _completion(_question_payload(calls["n"]))
 
-    monkeypatch.setattr(aiworker, "complete", fake)
+    monkeypatch.setattr(aiworker, "complete", lambda *a, **k: ai.call_with_retry(lambda: fake(*a, **k)))
     out = aiworker.generate_questions({"title": "x"}, {}, "notes", [])
     assert calls["n"] == 4  # 3 slots, the blip cost one extra call
     assert len(out["questions"]) == 3  # every slot still landed
@@ -665,6 +751,21 @@ def test_a_provider_down_at_the_first_slot_stops_the_run(monkeypatch):
     monkeypatch.setattr(aiworker, "complete", fake)
     with pytest.raises(aiworker.AiError):
         aiworker.generate_questions({"title": "x"}, {}, "notes", [])
+
+
+@pytest.mark.parametrize("failure, expected", [(ai.AiConfigError, 1), (ai.AiTimeoutError, 3)])
+def test_writer_does_not_restart_exhausted_provider_retries(monkeypatch, failure, expected):
+    calls = []
+    def transport():
+        calls.append(1)
+        raise failure("offline")
+
+    monkeypatch.setenv("AI_RETRIES", "2")
+    monkeypatch.setattr(aiworker, "plan_interview", lambda *a, **k: _plan_payload(1))
+    monkeypatch.setattr(aiworker, "complete", lambda *a, **k: ai.call_with_retry(transport))
+    with pytest.raises(failure):
+        aiworker.generate_questions({"title": "Python"}, {}, "notes", [])
+    assert len(calls) == expected
 
 
 def test_a_criterion_the_team_schema_refuses_is_refused_at_the_source():

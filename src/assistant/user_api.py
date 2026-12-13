@@ -26,7 +26,9 @@ import logging
 import os
 import threading
 from collections import Counter
+from html import escape
 from typing import Annotated, Any, Callable, Literal, Optional, Protocol
+from unicodedata import category
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request as UrlRequest, build_opener
@@ -34,7 +36,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from assistant.auth import _NoAuthRedirect
 from assistant.db import AppEnvConfig, _is_real_value, get_env_config
@@ -74,28 +76,41 @@ class SaveCv(Contract):
         return self
 
 
+def _reject_feedback_nul(value: str) -> str:
+    # PostgreSQL rejects NUL in both text columns and JSONB strings.
+    if "\x00" in value:
+        raise ValueError("Feedback text cannot contain NUL")
+    return value
+
+
+_no_feedback_nul = AfterValidator(_reject_feedback_nul)
+
+
 class FeedbackMeta(Contract):
-    app_version: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]] = None
+    app_version: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=40), _no_feedback_nul]] = None
     device_type: Optional[Literal["desktop", "mobile"]] = None
     form_duration_sec: Optional[Annotated[int, Field(ge=0, le=86400)]] = None
-    session_id: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)]] = None
+    session_id: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=128), _no_feedback_nul]] = None
 
 
 class SendFeedback(Contract):
     grade_rating: Rating
     quality_rating: Rating
     difficulty: Optional[Literal["easy", "medium", "hard"]] = None
-    comments: Annotated[str, Field(max_length=2000)] = ""
+    comments: Annotated[str, Field(max_length=2000), _no_feedback_nul] = ""
     would_recommend: Optional[bool] = None
     usefulness_rating: Optional[Rating] = None
     convenience_rating: Optional[Rating] = None
     manual_prep_minutes: Optional[Annotated[int, Field(ge=1, le=600)]] = None
     app_session_minutes: Optional[Annotated[int, Field(ge=1, le=600)]] = None
     task_completed: Optional[Literal["smooth", "with_friction", "failed"]] = None
-    stuck_steps: Optional[Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]], Field(max_length=12)]] = None
+    stuck_steps: Optional[Annotated[
+        list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64), _no_feedback_nul]],
+        Field(max_length=12),
+    ]] = None
     sus_answers: Optional[Annotated[list[Rating], Field(min_length=10, max_length=10)]] = None
-    confusing_moment: Annotated[str, Field(max_length=1000)] = ""
-    weekly_driver: Annotated[str, Field(max_length=1000)] = ""
+    confusing_moment: Annotated[str, Field(max_length=1000), _no_feedback_nul] = ""
+    weekly_driver: Annotated[str, Field(max_length=1000), _no_feedback_nul] = ""
     meta: Optional[FeedbackMeta] = None
 
 
@@ -409,8 +424,17 @@ def feedback_admin_ids() -> set[str]:
     return ids
 
 
+def _feedback_preview(value: str) -> str:
+    # Keep each submitted string on one line and remove invisible format controls.
+    visible = "".join(
+        char for char in value
+        if char.isspace() or (category(char) not in {"Cc", "Cf"} and char != "\u034f")
+    )
+    return " ".join(visible.split())
+
+
 def feedback_notice(feedback: dict) -> str:
-    """Short, PII-free text for the team channel (no user id, comments clipped)."""
+    """Short text for the team channel, with no account identifiers."""
     recommend = {True: "yes", False: "no"}.get(feedback.get("would_recommend"), "-")
     lines = [
         "New Yourin system feedback",
@@ -431,25 +455,24 @@ def feedback_notice(feedback: dict) -> str:
         eval_parts.append(f"SUS: {feedback['sus_score']}")
     if eval_data.get("task_completed"):
         eval_parts.append(f"Task: {eval_data['task_completed']}")
-    if eval_data.get("stuck_steps"):
-        eval_parts.append("Stuck: " + ", ".join(str(s) for s in eval_data["stuck_steps"][:3]))
+    steps = [_feedback_preview(str(step)) for step in (eval_data.get("stuck_steps") or [])]
+    steps = [step for step in steps if step]
+    if steps:
+        stuck = ", ".join(steps[:3])
+        if len(steps) > 3:
+            stuck += " … [more steps]"
+        eval_parts.append("Stuck: " + stuck)
     if eval_parts:
         lines.append(" | ".join(eval_parts))
-    comments = " ".join(str(feedback.get("comments") or "").split())
+    comments = _feedback_preview(str(feedback.get("comments") or ""))
     if comments:
-        lines.append("Comments: " + (comments[:500] + "..." if len(comments) > 500 else comments))
+        if len(comments) > 500:
+            comments = comments[:500].rstrip() + " … [comment truncated]"
+        lines.append("Comments: " + comments)
     return "\n".join(lines)
 
 
 _webhook_opener = build_opener(_NoAuthRedirect())
-
-
-def feedback_webhook_configured() -> bool:
-    url = os.environ.get("FEEDBACK_WEBHOOK_URL", "").strip().strip('"').strip("'")
-    if not url:
-        return False
-    parts = urlsplit(url)
-    return parts.scheme == "https" and bool(parts.hostname)
 
 
 def send_feedback_notice(feedback: dict, url: Optional[str] = None, *, opener: Any = None) -> bool:
@@ -462,8 +485,18 @@ def send_feedback_notice(feedback: dict, url: Optional[str] = None, *, opener: A
         logger.warning("FEEDBACK_WEBHOOK_URL must be an https URL; feedback notice not sent")
         return False
     text = feedback_notice(feedback)
-    # Discord reads "content", Slack reads "text"; each ignores the other key.
-    body = json.dumps({"content": text, "text": text}).encode()
+    # Discord renders a fenced block literally. Replace backticks inside it so
+    # submitted text cannot close the block. Slack has plain-text controls.
+    discord_text = text.replace("`", "ˋ")
+    body = json.dumps({
+        "content": f"```\n{discord_text}\n```",
+        "allowed_mentions": {"parse": []},
+        "text": escape(text, quote=False),
+        "mrkdwn": False,
+        "parse": "none",
+        "unfurl_links": False,
+        "unfurl_media": False,
+    }).encode()
     request = UrlRequest(
         url,
         data=body,

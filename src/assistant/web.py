@@ -3,9 +3,7 @@ from __future__ import annotations
 from assistant.interview_schemas import RetakeRequest, VersionedRequest
 
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 from datetime import datetime, timezone
-from http import HTTPStatus
 import json
 import os
 from pathlib import Path
@@ -25,6 +23,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from assistant.db import get_env_config, get_public_config, load_env_file
 from assistant.auth import SupabaseUserAuth
+from assistant.generation_timing import capture_stages, stage
 from assistant.interview_schemas import (
     CreatedInterview, CreateInterview, FinalizeInterview, InterviewView,
     Progress, RenameInterview, SaveProgress, SubmitAnswer, StartFollowUp, FollowUpAction, FollowUpAnswer,
@@ -33,9 +32,7 @@ from assistant.interview_runtime import configured_repository
 from assistant.interviews import InterviewError, InterviewService, progress, public_view
 from assistant.user_api import (
     ProfileStore, build_router as build_user_router, configured_profile_store,
-    feedback_webhook_configured,
 )
-from assistant.ai import answer
 from assistant.tts import DEFAULT_TTS_VOICE, synthesize_tts_response
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -68,14 +65,6 @@ def _write_pilot_timing(entry: dict) -> None:
                 fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
     except OSError:
         pass
-
-
-def handle_api_answer(payload: dict) -> tuple[int, dict]:
-    """Preserve the original office-assistant endpoint on the shared server."""
-    question = payload.get("question", "")
-    if not isinstance(question, str) or not question.strip():
-        return HTTPStatus.BAD_REQUEST, {"error": "question must be a non-empty string"}
-    return HTTPStatus.OK, asdict(answer(question))
 
 
 def get_current_user(request: Request) -> str:
@@ -157,7 +146,12 @@ def create_app(*, service: InterviewService | None = None,
         t0 = time.perf_counter()
         status_code = 500
         try:
-            response = await call_next(request)
+            if path == "/api/interviews" and request.method == "POST" and os.getenv("PILOT_TIMING_LOG"):
+                with capture_stages() as stages:
+                    response = await call_next(request)
+            else:
+                stages = None
+                response = await call_next(request)
             status_code = response.status_code
         finally:
             duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -167,6 +161,7 @@ def create_app(*, service: InterviewService | None = None,
                 "path": normalize_api_path(path),
                 "status": status_code,
                 "duration_ms": duration_ms,
+                **({"stages_ms": stages} if stages is not None else {}),
             })
         response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
         return response
@@ -193,22 +188,11 @@ def create_app(*, service: InterviewService | None = None,
 
     @app.get("/api/health", tags=["Existing API"])
     def health():
-        cfg = get_env_config()
-        return {"status": "ok", "supabase_configured": cfg.supabase_configured,
-                "jwks_configured": cfg.jwks_configured, "llm_configured": cfg.llm_configured,
-                "feedback_webhook_configured": feedback_webhook_configured(),
-                "interview_storage": os.environ.get("INTERVIEW_STORAGE", "auto")}
+        return {"status": "ok"}
 
     @app.get("/api/config", tags=["Existing API"])
     def config():
-        return {**get_public_config(), "interviewDemoEnabled": False,
-                "interviewAuthMode": "supabase",
-                "interviewCvEnabled": os.environ.get("INTERVIEW_ALLOW_CV_TO_AI") == "1"}
-
-    @app.post("/api/answer", tags=["Existing API"])
-    def legacy_answer(payload: dict):
-        status, result = handle_api_answer(payload)
-        return JSONResponse(status_code=status, content=result)
+        return get_public_config()
 
     @app.get("/api/tts", tags=["Existing API"])
     async def text_to_speech(
@@ -220,7 +204,8 @@ def create_app(*, service: InterviewService | None = None,
 
     @app.post("/api/interviews", response_model=CreatedInterview, status_code=201, tags=["Interviews"])
     def create_interview(payload: CreateInterview, user: User, service: Service):
-        item = service.create(user, payload)
+        with stage("create"):
+            item = service.create(user, payload)
         return {"id": item["id"], "revision": item["revision"], "status": item["status"],
                 "total_questions": len(item["questions"]), "current_question": 0,
                 "question": item["questions"][0],

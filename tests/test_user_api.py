@@ -131,6 +131,18 @@ def test_feedback_only_ratings_required(client, store):
     assert store.feedback[0]["comments"] == "" and store.feedback[0]["difficulty"] is None
 
 
+def test_feedback_normalizes_step_and_metadata_before_enforcing_limits(client, store):
+    step, version = "s" * 64, "v" * 40
+    response = client.post("/api/feedback", json={
+        **FEEDBACK, "stuck_steps": [f" {step} "], "meta": {"app_version": f" {version} "},
+    }, headers=ALICE)
+
+    assert response.status_code == 201
+    data = store.feedback[0]["evaluation_data"]
+    assert data["stuck_steps"] == [step]
+    assert data["meta"]["app_version"] == version
+
+
 def test_invalid_feedback_is_400(client, store):
     bad_payloads = [
         {},
@@ -148,6 +160,27 @@ def test_invalid_feedback_is_400(client, store):
     for bad in bad_payloads:
         assert client.post("/api/feedback", json=bad, headers=ALICE).status_code == 400
     assert store.feedback == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"comments": "before\x00after"},
+    {"stuck_steps": ["before\x00after"]},
+    {"confusing_moment": "before\x00after"},
+    {"weekly_driver": "before\x00after"},
+    {"meta": {"app_version": "before\x00after"}},
+    {"meta": {"session_id": "before\x00after"}},
+])
+def test_feedback_rejects_nul_before_storage(client, store, monkeypatch, fields):
+    opener = FakeOpener((204, None))
+    monkeypatch.setattr(user_api, "_webhook_opener", opener)
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "https://discord.example/hook")
+
+    response = client.post("/api/feedback", json={**FEEDBACK, **fields}, headers=ALICE)
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert store.feedback == []
+    assert opener.requests == []
 
 
 def test_cors_preflight_allows_put(store, monkeypatch):
@@ -285,7 +318,8 @@ def test_feedback_posts_notice_to_webhook(client, store, monkeypatch):
     assert len(store.feedback) == 1
     [sent] = opener.requests
     assert sent["method"] == "POST" and sent["url"] == "https://discord.example/api/webhooks/1/abc"
-    assert "AI grading accuracy: 4/5" in sent["body"]["content"] and sent["body"]["text"] == sent["body"]["content"]
+    assert "AI grading accuracy: 4/5" in sent["body"]["content"]
+    assert "AI grading accuracy: 4/5" in sent["body"]["text"]
     assert ALICE_ID not in sent["body"]["content"]  # no user id in the team channel
 
 
@@ -303,9 +337,52 @@ def test_no_webhook_configured_sends_nothing():
     assert user_api.send_feedback_notice(FEEDBACK, url="") is False
 
 
-def test_feedback_notice_clips_comments_and_has_no_user_data():
-    text = user_api.feedback_notice({**FEEDBACK, "comments": "x " * 600, "would_recommend": None})
-    assert "Would recommend: -" in text and len(text) < 800 and text.endswith("...")
+def test_feedback_notice_labels_truncated_preview_and_stores_full_comment(client, store, monkeypatch):
+    opener = FakeOpener((204, None))
+    monkeypatch.setattr(user_api, "_webhook_opener", opener)
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "https://discord.example/hook")
+    comments = "x " * 990 + "end of full comment"
+    steps = ["first step", "second step", "third step", "fourth step"]
+    response = client.post(
+        "/api/feedback", json={**FEEDBACK, "comments": comments, "stuck_steps": steps}, headers=ALICE,
+    )
+
+    assert response.status_code == 201
+    assert store.feedback[0]["comments"] == comments
+    assert store.feedback[0]["evaluation_data"]["stuck_steps"] == steps
+    assert response.json() == {"ok": True}
+    for field in ("content", "text"):
+        text = opener.requests[0]["body"][field]
+        assert len(text) < 800 and "[comment truncated]" in text
+        assert "end of full comment" not in text
+        assert "third step … [more steps]" in text and "fourth step" not in text
+
+
+def test_feedback_webhook_presents_untrusted_text_without_formatting(client, store, monkeypatch):
+    opener = FakeOpener((204, None))
+    monkeypatch.setattr(user_api, "_webhook_opener", opener)
+    monkeypatch.setenv("FEEDBACK_WEBHOOK_URL", "https://discord.example/hook")
+    comments = "Useful\u202e questions\u034f\u200b\n``` @everyone [link](https://example.test)"
+    step = "<!channel> <@123> & *answer*\u2066"
+
+    response = client.post("/api/feedback", json={
+        **FEEDBACK, "comments": comments, "stuck_steps": [step],
+    }, headers=ALICE)
+
+    assert response.status_code == 201
+    assert store.feedback[0]["comments"] == comments
+    assert store.feedback[0]["evaluation_data"]["stuck_steps"] == [step]
+    body = opener.requests[0]["body"]
+    assert body["allowed_mentions"] == {"parse": []}
+    assert body["content"].startswith("```\n") and body["content"].endswith("\n```")
+    assert body["content"].count("```") == 2
+    assert "Stuck: <!channel> <@123> & *answer*" in body["content"]
+    assert body["mrkdwn"] is False and body["parse"] == "none"
+    assert body["unfurl_links"] is body["unfurl_media"] is False
+    assert "Stuck: &lt;!channel&gt; &lt;@123&gt; &amp; *answer*" in body["text"]
+    for field in ("content", "text"):
+        assert "Useful questions" in body[field]
+        assert all(character not in body[field] for character in "\u034f\u202e\u200b\u2066")
 
 
 def test_admin_can_list_feedback_newest_first(client, monkeypatch):

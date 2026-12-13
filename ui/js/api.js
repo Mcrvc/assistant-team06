@@ -353,9 +353,7 @@
 
     config = Object.freeze({
       supabaseUrl: cfg.supabaseUrl,
-      supabasePublishableKey: cfg.supabasePublishableKey,
-      jwksConfigured: Boolean(cfg.jwksConfigured),
-      llmConfigured: Boolean(cfg.llmConfigured)
+      supabasePublishableKey: cfg.supabasePublishableKey
     });
 
     supabaseClient = window.supabase.createClient(
@@ -399,11 +397,6 @@
     updateAccount,
     onAuthStateChange,
     getHealth: () => request("/api/health"),
-    askAssistant: question =>
-      request("/api/answer", {
-        method: "POST",
-        body: JSON.stringify({ question })
-      }),
     getCV: (options = {}) =>
       request("/api/cv", { loading: false, ...(options || {}) }),
     parseCvPdf: (file, options = {}) => {
